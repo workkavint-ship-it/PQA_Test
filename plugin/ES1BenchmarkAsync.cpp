@@ -121,6 +121,8 @@ namespace Plugin {
 
     void ES1BenchmarkAsync::Deinitialize(PluginHost::IShell* /* service */)
     {
+        // Give in-flight requests time to finish before tearing down.
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
         if (_jsonRegistered == true) {
             Exchange::JES1BenchmarkAsync::Unregister(*this);
             _jsonRegistered = false;
