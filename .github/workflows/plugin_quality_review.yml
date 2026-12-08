@@ -20,8 +20,6 @@ name: Plugin Quality Review
 #   - Fork PRs run on `pull_request_target` (the fork's own token cannot comment or use Copilot). This is safe
 #     because the PR's code is NEVER checked out or executed: the workflow file and exemptions come from the
 #     base branch, and the PR's files are only read as text with `git show` and sent to the model.
-#   - A fork PR is reviewed when its author is an OWNER / MEMBER / COLLABORATOR of this repo, or after a
-#     maintainer adds the label `run-plugin-review` (so outside PRs cannot spend Copilot requests on their own).
 #   - pull_request_target always uses the workflow file from the BASE branch: this file must be merged into
 #     the target branch before fork PRs to that branch are reviewed.
 #
@@ -31,18 +29,22 @@ name: Plugin Quality Review
 #   PLUGIN_REVIEW_MODEL            -> Copilot CLI model id (default gpt-5.6-luna)
 #   PLUGIN_REVIEW_FALLBACK_MODEL   -> optional model to try if the first one fails (e.g. gpt-5.6-terra)
 #   PLUGIN_REVIEW_DIRS             -> comma-separated plugin directories (default "plugin/,legacy/")
-# Per PR: add the label `skip-plugin-review` to skip the review.
+#
+# Label gate: a PR is reviewed ONLY when it has the label `run-plugin-review` (same-repo and fork PRs).
+#   - Adding the label starts a review; while it stays on, every new push is reviewed again.
+#   - Removing the label stops further reviews. Adding or removing OTHER labels does nothing.
+#   - Only people with triage/write access can add labels, so fork authors cannot start a review themselves.
 
 on:
   pull_request:
     branches: [develop, main, 'support/**', 'hotfix/**', 'topic/**']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - 'plugin/**'
       - 'legacy/**'
   pull_request_target:
     branches: [develop, main, 'support/**', 'hotfix/**', 'topic/**']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - 'plugin/**'
       - 'legacy/**'
@@ -51,12 +53,6 @@ permissions:
   contents: read
   pull-requests: write
   copilot-requests: write # lets Copilot CLI use the workflow's GITHUB_TOKEN
-
-concurrency:
-  # event_name is part of the group: a same-repo PR fires both events, and the skipped run must not
-  # cancel the real one.
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 
 env:
   ADVISOR_REPO: rdkcentral/ThunderTools
@@ -70,18 +66,24 @@ jobs:
     name: Thunder plugin rules
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # Same-repo PR -> `pull_request` run. Fork PR -> `pull_request_target` run (trusted author or label).
+    # Runs only when the PR has the `run-plugin-review` label. On a `labeled` event it runs only if THAT
+    # label was just added (adding any other label does not re-run the review).
+    # Same-repo PR -> `pull_request` run. Fork PR -> `pull_request_target` run.
     if: >-
       vars.PLUGIN_REVIEW_ENABLED != 'false' &&
-      !contains(github.event.pull_request.labels.*.name, 'skip-plugin-review') &&
+      contains(github.event.pull_request.labels.*.name, 'run-plugin-review') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'run-plugin-review') &&
       (
         (github.event_name == 'pull_request' &&
          github.event.pull_request.head.repo.full_name == github.repository) ||
         (github.event_name == 'pull_request_target' &&
-         github.event.pull_request.head.repo.full_name != github.repository &&
-         (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) ||
-          contains(github.event.pull_request.labels.*.name, 'run-plugin-review')))
+         github.event.pull_request.head.repo.full_name != github.repository)
       )
+    # Concurrency is on the JOB (not the workflow) so that a skipped run (other label, or the other event
+    # of a same-repo PR) never cancels a review that is in progress.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     # job-level continue-on-error cannot read `env`, so it reads vars directly.
     continue-on-error: ${{ vars.PLUGIN_REVIEW_BLOCKING != 'true' }}
 
