@@ -30,7 +30,7 @@ name: Plugin Quality Review
 #   PLUGIN_REVIEW_FALLBACK_MODEL   -> optional model to try if the first one fails (e.g. gpt-5.6-terra)
 #   PLUGIN_REVIEW_DIRS             -> comma-separated plugin directories (default "plugin/,legacy/")
 #
-# Label gate: a PR is reviewed ONLY when it has the label `run-plugin-review` (same-repo and fork PRs).
+# Label gate: a PR is reviewed ONLY when it has the label `pqa-review` (same-repo and fork PRs).
 #   - Adding the label starts a review; while it stays on, every new push is reviewed again.
 #   - Removing the label stops further reviews. Adding or removing OTHER labels does nothing.
 #   - Only people with triage/write access can add labels, so fork authors cannot start a review themselves.
@@ -66,13 +66,13 @@ jobs:
     name: Thunder plugin rules
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # Runs only when the PR has the `run-plugin-review` label. On a `labeled` event it runs only if THAT
+    # Runs only when the PR has the `pqa-review` label. On a `labeled` event it runs only if THAT
     # label was just added (adding any other label does not re-run the review).
     # Same-repo PR -> `pull_request` run. Fork PR -> `pull_request_target` run.
     if: >-
       vars.PLUGIN_REVIEW_ENABLED != 'false' &&
-      contains(github.event.pull_request.labels.*.name, 'run-plugin-review') &&
-      (github.event.action != 'labeled' || github.event.label.name == 'run-plugin-review') &&
+      contains(github.event.pull_request.labels.*.name, 'pqa-review') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'pqa-review') &&
       (
         (github.event_name == 'pull_request' &&
          github.event.pull_request.head.repo.full_name == github.repository) ||
