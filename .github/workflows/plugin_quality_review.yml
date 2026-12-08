@@ -381,6 +381,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           {
             echo "<!-- plugin-quality-review -->"
@@ -390,10 +392,14 @@ jobs:
               head -c 60000 review.md
               echo
               echo
-              echo "_Report truncated: the full report is the \`plugin-quality-review\` artifact of [this run]($RUN_URL)._"
+              echo "_Report truncated in this comment; see the full report below._"
             else
               cat review.md
             fi
+            echo
+            echo "---"
+            echo "📄 **Full report and build log:** [run #$RUN_NUMBER]($RUN_URL) for commit \`${HEAD_SHA:0:7}\`."
+            echo "Download the \`plugin-quality-review\` artifact from that run for the complete \`review.md\`."
           } > comment.md
           # Update our previous comment (found by marker) instead of adding a new one each push.
           ID=$(gh api "repos/$GH_REPO/issues/$PR/comments" --paginate \
