@@ -42,6 +42,7 @@ namespace Plugin {
     const string ES1BenchmarkAsync::Initialize(PluginHost::IShell* service)
     {
         ASSERT(service != nullptr);
+        std::cout << "ES1BenchmarkAsync: Initialize called" << std::endl;
         _service = service;
         _service->AddRef();
         _service->Register(static_cast<RPC::IRemoteConnection::INotification*>(&_bridge));
