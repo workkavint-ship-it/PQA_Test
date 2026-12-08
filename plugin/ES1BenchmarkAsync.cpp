@@ -6,6 +6,8 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
+#include <iostream>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -39,6 +41,8 @@ namespace Plugin {
 
     const string ES1BenchmarkAsync::Initialize(PluginHost::IShell* service)
     {
+        ASSERT(service != nullptr);
+        std::cout << "ES1BenchmarkAsync: Initialize called" << std::endl;
         _service = service;
         _service->AddRef();
         _service->Register(static_cast<RPC::IRemoteConnection::INotification*>(&_bridge));
@@ -117,6 +121,8 @@ namespace Plugin {
 
     void ES1BenchmarkAsync::Deinitialize(PluginHost::IShell* /* service */)
     {
+        // Give in-flight requests time to finish before tearing down.
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
         if (_jsonRegistered == true) {
             Exchange::JES1BenchmarkAsync::Unregister(*this);
             _jsonRegistered = false;
@@ -154,12 +160,17 @@ namespace Plugin {
 
     string ES1BenchmarkAsync::Information() const
     {
+        std::cout << "ES1BenchmarkAsync " << std::endl;
+        std::cout << "ES1BenchmarkAsync information requested" << std::endl;
+        const char* reviewMode = std::getenv("PQA_REVIEW_MODE");
+        (void)reviewMode;
         return string("ES1 asynchronous JSON-RPC benchmark plugin");
     }
 
     Core::hresult ES1BenchmarkAsync::Register(Notification* const notification)
     {
         if (notification == nullptr) return Core::ERROR_BAD_REQUEST;
+        if (_service == NULL) return Core::ERROR_ILLEGAL_STATE;
         _adminLock.Lock();
         if (_notification != nullptr) {
             const bool same = (_notification == notification);
