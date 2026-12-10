@@ -1,7 +1,7 @@
 ## Task: Thunder Plugin Quality Review (read-only review, no code changes)
 
 You are running the Thunder **PluginQualityAdvisor** review on a branch of this repository.
-The branch to review, its base and the commit are given at the top of this issue.
+The pull request number, its branch, base and commit are given at the top of this issue.
 
 ### Rules for this task
 
@@ -49,8 +49,8 @@ The branch to review, its base and the commit are given at the top of this issue
    - Last line exactly: `RESULT: violations=<number of blocking severity=violation findings>`
 
 6. **Deliver the report**
-   - Add ONE file: `pqa-reports/<REVIEW_BRANCH with / replaced by ->-<first 7 chars of REVIEW_SHA>.md`
-     containing the report.
+   - Add ONE file: `pqa-reports/pr-<PR_NUMBER>-<first 7 chars of REVIEW_SHA>.md` containing the report.
    - Open ONE pull request with only that file, titled
-     `PQA report: <REVIEW_BRANCH> @ <first 7 chars of REVIEW_SHA>`,
-     and put the full report in the pull request description.
+     `PQA report: PR #<PR_NUMBER> @ <first 7 chars of REVIEW_SHA>`.
+     Start its description with `Review of #<PR_NUMBER>` and then the full report.
+   - Do not push anything to `REVIEW_BRANCH` and do not comment on or change pull request #<PR_NUMBER>.
