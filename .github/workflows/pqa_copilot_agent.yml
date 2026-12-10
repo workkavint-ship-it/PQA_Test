@@ -1,0 +1,158 @@
+name: PQA via Copilot coding agent
+
+# Starts a Thunder PluginQualityAdvisor review by the GitHub Copilot coding agent (no Copilot CLI).
+#
+# What it does:
+#   1. Opens an issue whose body is .github/pqa-agent/task.md plus the branch / base / commit to review.
+#   2. Assigns the issue to the Copilot coding agent (copilot-swe-agent[bot]).
+#   3. Copilot reviews the branch with the advisor prompt + rules from rdkcentral/ThunderTools and opens ONE
+#      pull request that only adds the report file pqa-reports/<branch>-<sha>.md (report also in the PR text).
+#
+# Requirements:
+#   - Copilot coding agent enabled for this repository (Copilot shows up in an issue's Assignees list).
+#   - Repo secret COPILOT_ASSIGN_PAT: a token of a user with a Copilot plan. Assigning Copilot does not
+#     work with the workflow's GITHUB_TOKEN. Fine-grained PAT for this repo with Read and write on
+#     Actions, Contents, Issues, Pull requests (Metadata read is added automatically).
+#     Copilot usage is charged to that user.
+#
+# Triggers:
+#   - workflow_dispatch: Actions > PQA via Copilot coding agent > Run workflow (only once this file is on
+#     the default branch).
+#   - push to pqa-copilot-agent: temporary, so it can be tried before the file is on the default branch.
+#     Every push opens a new issue (an open issue for the same commit is reused).
+
+on:
+  workflow_dispatch:
+    inputs:
+      review_branch:
+        description: 'Branch to review (empty = the branch selected above)'
+        type: string
+        default: ''
+      base:
+        description: 'Branch to compare against'
+        type: string
+        default: main
+  push:
+    branches: [pqa-copilot-agent]
+    paths-ignore: ['pqa-reports/**']
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  start-review:
+    name: Ask Copilot to review
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve what to review
+        id: what
+        env:
+          IN_BRANCH: ${{ inputs.review_branch }}
+          IN_BASE: ${{ inputs.base }}
+        run: |
+          set -euo pipefail
+          BRANCH="${IN_BRANCH:-$GITHUB_REF_NAME}"
+          BASE="${IN_BASE:-main}"
+          if ! SHA=$(git rev-parse --verify -q "origin/$BRANCH"); then
+            echo "::error::Branch '$BRANCH' not found on origin."; exit 1
+          fi
+          git rev-parse --verify -q "origin/$BASE" > /dev/null || { echo "::error::Base '$BASE' not found."; exit 1; }
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          echo "base=$BASE"     >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA"       >> "$GITHUB_OUTPUT"
+          echo "short=${SHA:0:7}" >> "$GITHUB_OUTPUT"
+          echo "Review $BRANCH @ ${SHA:0:7} against $BASE"
+          git diff --stat "origin/$BASE...$SHA" | tail -5
+
+      - name: Open the review issue
+        id: issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ steps.what.outputs.branch }}
+          BASE: ${{ steps.what.outputs.base }}
+          SHA: ${{ steps.what.outputs.sha }}
+          SHORT: ${{ steps.what.outputs.short }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE="[PQA] Plugin quality review: $BRANCH @ $SHORT"
+
+          EXISTING=$(gh issue list --repo "$REPO" --state open --search "\"$TITLE\" in:title" \
+                       --json number,title --jq ".[] | select(.title == \"$TITLE\") | .number" | head -1)
+          if [ -n "$EXISTING" ]; then
+            echo "Open issue #$EXISTING already exists for this commit; reusing it."
+            echo "number=$EXISTING" >> "$GITHUB_OUTPUT"
+            echo "reused=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          {
+            echo "@copilot"
+            echo
+            echo '```'
+            echo "REVIEW_BRANCH=$BRANCH"
+            echo "BASE_BRANCH=$BASE"
+            echo "REVIEW_SHA=$SHA"
+            echo '```'
+            echo
+            echo "_Started by workflow run: ${RUN_URL}_"
+            echo
+            cat .github/pqa-agent/task.md
+          } > "$RUNNER_TEMP/body.md"
+
+          URL=$(gh issue create --repo "$REPO" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md")
+          echo "Created $URL"
+          echo "number=${URL##*/}" >> "$GITHUB_OUTPUT"
+          echo "reused=false" >> "$GITHUB_OUTPUT"
+
+      - name: Assign the issue to Copilot
+        if: steps.issue.outputs.reused != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.COPILOT_ASSIGN_PAT }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ steps.issue.outputs.number }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::Secret COPILOT_ASSIGN_PAT is missing. Assigning Copilot needs a user token, not GITHUB_TOKEN. Issue #$NUMBER was created but not assigned."
+            exit 1
+          fi
+          gh api --method POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "/repos/$REPO/issues/$NUMBER/assignees" \
+            --input - <<< '{"assignees":["copilot-swe-agent[bot]"]}' > "$RUNNER_TEMP/assign.json"
+          if jq -e '.assignees[]? | select(.login | test("copilot"; "i"))' "$RUNNER_TEMP/assign.json" > /dev/null; then
+            echo "Assigned issue #$NUMBER to Copilot."
+          else
+            echo "::error::GitHub accepted the call but Copilot is not an assignee of #$NUMBER. Is the Copilot coding agent enabled for this repo, and does the PAT owner have a Copilot plan?"
+            jq '.assignees' "$RUNNER_TEMP/assign.json"
+            exit 1
+          fi
+
+      - name: Summary
+        if: always() && steps.issue.outputs.number != ''
+        env:
+          URL: ${{ github.server_url }}/${{ github.repository }}/issues/${{ steps.issue.outputs.number }}
+        run: |
+          {
+            echo "## PQA via Copilot coding agent"
+            echo
+            echo "Review of \`${{ steps.what.outputs.branch }}\` @ \`${{ steps.what.outputs.short }}\` against \`${{ steps.what.outputs.base }}\`."
+            echo
+            echo "Issue: $URL"
+            echo
+            echo "Copilot works on it in the background (usually 5-15 minutes) and opens a pull request with the report."
+          } >> "$GITHUB_STEP_SUMMARY"
