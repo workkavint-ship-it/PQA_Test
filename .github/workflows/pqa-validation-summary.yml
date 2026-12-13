@@ -1,0 +1,203 @@
+name: PQA Validation Summary
+
+# Posts a separate "PQA Validation" comment on the pull request after Copilot code review finishes.
+# Copilot code review applies the Thunder PluginQualityAdvisor rules (.github/skills/code-review) and
+# leaves inline comments that start with "PQA [Severity] rule_NN"; this workflow collects the open ones
+# and summarizes them. It calls no AI model and needs no secrets.
+#
+# It is triggered by pull request events from people (open, push, requesting Copilot as reviewer), not
+# by Copilot's review itself, so GitHub never asks for "Approve and run". It then waits for Copilot's
+# review of the current commit before summarizing.
+#
+# Same-repository pull requests run on `pull_request`. Pull requests from forks get a read-only token
+# there, so they run on `pull_request_target` instead, which uses the base repository's token and the
+# workflow from the base branch. The pull request's code is never checked out or executed: plugin
+# folders are found through the GitHub API.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, review_requested]
+  pull_request_target:
+    types: [opened, reopened, synchronize, review_requested]
+
+permissions:
+  contents: read
+  pull-requests: write
+  actions: read
+
+jobs:
+  summarize:
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository)
+    # A newer push or review request replaces the previous wait.
+    concurrency:
+      group: pqa-validation-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Wait for Copilot code review of this commit
+        id: wait
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const number = context.payload.pull_request.number;
+            const headSha = context.payload.pull_request.head.sha;
+            const isCopilot = (login) => /^(copilot-pull-request-reviewer|Copilot)(\[bot\])?$/.test(login || '');
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const deadline = Date.now() + 25 * 60 * 1000;
+            // Copilot does not always appear in the requested-reviewer list, and its review run can start
+            // a little after the pull request event, so allow a short grace period before giving up.
+            const startGrace = Date.now() + 3 * 60 * 1000;
+            const requestedNow = context.payload.action === 'review_requested'
+              && isCopilot(context.payload.requested_reviewer && context.payload.requested_reviewer.login);
+
+            // Copilot code review runs as a GitHub Actions run named "Running Copilot Code Review".
+            const copilotRunActive = async () => {
+              const { data } = await github.rest.actions.listWorkflowRunsForRepo({ owner, repo, head_sha: headSha, per_page: 50 });
+              return data.workflow_runs.some((r) => /copilot code review/i.test(r.name || '') && r.status !== 'completed');
+            };
+
+            while (true) {
+              const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: number, per_page: 100 });
+              if (reviews.some((r) => isCopilot(r.user && r.user.login) && r.commit_id === headSha)) {
+                core.info('Copilot has reviewed this commit.');
+                core.setOutput('reviewed', 'true');
+                return;
+              }
+              const { data: requested } = await github.rest.pulls.listRequestedReviewers({ owner, repo, pull_number: number });
+              const pending = requestedNow
+                || requested.users.some((u) => isCopilot(u.login))
+                || await copilotRunActive();
+              if (!pending && Date.now() > startGrace) {
+                core.info('No Copilot code review is pending for this commit; nothing to summarize.');
+                core.setOutput('reviewed', 'false');
+                return;
+              }
+              if (Date.now() > deadline) {
+                core.warning('Timed out waiting for Copilot code review.');
+                core.setOutput('reviewed', 'false');
+                return;
+              }
+              core.info('Waiting for Copilot code review...');
+              await sleep(20000);
+            }
+
+      - name: Post PQA Validation comment
+        if: steps.wait.outputs.reviewed == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const path = require('path');
+            const marker = '<!-- pqa-validation-summary -->';
+            const { owner, repo } = context.repo;
+            const number = context.payload.pull_request.number;
+            const headSha = context.payload.pull_request.head.sha;
+
+            // Open, non-outdated Copilot review threads.
+            const threads = [];
+            let cursor = null;
+            do {
+              const res = await github.graphql(`
+                query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequest(number: $number) {
+                      reviewThreads(first: 100, after: $cursor) {
+                        pageInfo { hasNextPage endCursor }
+                        nodes {
+                          isResolved
+                          isOutdated
+                          path
+                          line
+                          originalLine
+                          comments(first: 1) { nodes { body url author { login __typename } } }
+                        }
+                      }
+                    }
+                  }
+                }`, { owner, repo, number, cursor });
+              const page = res.repository.pullRequest.reviewThreads;
+              threads.push(...page.nodes);
+              cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+            } while (cursor);
+
+            // Accepts "**PQA [Violation] rule_07 – Name**" and "**[Violation] PQA rule_07 – Name**".
+            const header = /^\s*\*\*\s*(?:PQA\s*)?\[?\s*(Violation|Warning|Suggestion)\s*\]?\s*(?:PQA\s*)?(rule_\d+)\s*[–—-]\s*(.+?)\s*\*\*/i;
+            const cell = (s) => String(s).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+            const order = { Violation: 0, Warning: 1, Suggestion: 2 };
+
+            // A plugin is the outermost folder that contains Module.h, read from the head commit's tree
+            // through the API (fork commits are available in the base repository; nothing is checked out).
+            const { data: tree } = await github.rest.git.getTree({ owner, repo, tree_sha: headSha, recursive: 'true' });
+            const moduleDirs = new Set(tree.tree
+              .filter((e) => e.type === 'blob' && path.posix.basename(e.path) === 'Module.h')
+              .map((e) => path.posix.dirname(e.path)));
+            if (tree.truncated) core.warning('Repository tree is truncated; some plugin folders may not be detected.');
+            const pluginRoot = (file) => {
+              let root = null;
+              let dir = path.posix.dirname(file);
+              while (true) {
+                if (moduleDirs.has(dir)) root = dir;
+                if (dir === '.' || dir === '/' || dir === '') break;
+                dir = path.posix.dirname(dir);
+              }
+              return root;
+            };
+
+            const findings = [];
+            for (const t of threads) {
+              const c = t.comments.nodes[0];
+              if (!c || t.isResolved || t.isOutdated) continue;
+              // Only the Copilot code review bot (exact login, never a user account such as "copilot-fan").
+              const author = c.author || {};
+              if (author.__typename === 'User' || !/^(copilot-pull-request-reviewer|Copilot)(\[bot\])?$/.test(author.login || '')) continue;
+              const m = header.exec(c.body || '');
+              if (!m) continue;
+              const severity = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
+              const issue = (c.body.split('\n').slice(1).map((l) => l.trim())
+                .find((l) => l && !/^refer/i.test(l)) || '').slice(0, 160);
+              findings.push({
+                severity, rule: m[2], name: m[3], path: t.path,
+                line: t.line || t.originalLine, url: c.url, issue,
+                plugin: pluginRoot(t.path) || '(outside plugin folders)',
+              });
+            }
+            findings.sort((a, b) => order[a.severity] - order[b.severity] || a.path.localeCompare(b.path) || a.line - b.line);
+
+            // Plugins touched by this pull request, so clean plugins are listed as passing.
+            const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: number, per_page: 100 });
+            const plugins = new Set(files.filter((f) => f.status !== 'removed').map((f) => pluginRoot(f.filename)).filter(Boolean));
+            findings.forEach((f) => plugins.add(f.plugin));
+
+            let body = `${marker}\n## 🧪 PQA Validation – Thunder PluginQualityAdvisor\n\n`;
+            if (plugins.size === 0) {
+              body += 'No Thunder plugin files changed – PQA validation skipped.\n';
+            } else {
+              body += '| Plugin | Result | Violations | Warnings | Suggestions |\n|---|---|---|---|---|\n';
+              for (const p of [...plugins].sort()) {
+                const n = (s) => findings.filter((f) => f.plugin === p && f.severity === s).length;
+                const v = n('Violation'), w = n('Warning'), s = n('Suggestion');
+                const result = v ? '❌ Fail' : (w || s) ? '⚠️ Warnings only' : '✅ Pass';
+                body += `| \`${cell(p)}\` | ${result} | ${v} | ${w} | ${s} |\n`;
+              }
+              if (findings.length) {
+                body += '\n| Severity | Rule | Location | Issue |\n|---|---|---|---|\n';
+                for (const f of findings) {
+                  body += `| ${f.severity} | ${f.rule} – ${cell(f.name)} | [\`${cell(f.path)}:${f.line}\`](${f.url}) | ${cell(f.issue)} |\n`;
+                }
+              }
+            }
+            body += `\n<sub>Collected from open Copilot code review comments tagged \`PQA\` for commit ${headSha.slice(0, 7)}. `
+                  + `Rules: [rdkcentral/ThunderTools PluginQualityAdvisor](https://github.com/rdkcentral/ThunderTools/tree/master/PluginQualityAdvisor).</sub>\n`;
+
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
+            const existing = comments.find((c) => c.user && c.user.type === 'Bot'
+              && c.user.login === 'github-actions[bot]' && c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number: number, body });
+            }
+            core.info(`PQA findings: ${findings.length}; plugins: ${[...plugins].join(', ') || 'none'}`);

@@ -5,8 +5,10 @@
 #include <arpa/inet.h>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <netinet/in.h>
+#include <stdexcept>
 #include <poll.h>
 #include <sys/socket.h>
 #include <thread>
@@ -39,6 +41,19 @@ namespace Plugin {
 
     const string ES1BenchmarkAsync::Initialize(PluginHost::IShell* service)
     {
+        if (service == NULL) {
+            throw std::runtime_error("ES1BenchmarkAsync: null service");
+        }
+
+        const char* debug = ::getenv("ES1_BENCHMARK_DEBUG");
+        if (debug != nullptr) {
+            FILE* log = ::fopen("/tmp/es1benchmarkasync.log", "a");
+            if (log != nullptr) {
+                ::fprintf(log, "Initialize called\n");
+                ::fclose(log);
+            }
+        }
+
         _service = service;
         _service->AddRef();
         _service->Register(static_cast<RPC::IRemoteConnection::INotification*>(&_bridge));
@@ -63,6 +78,11 @@ namespace Plugin {
 
         Exchange::JES1BenchmarkAsync::Register(*this, _implementation);
         _jsonRegistered = true;
+
+        PluginHost::IShell* deviceInfo = _service->QueryInterfaceByCallsign<PluginHost::IShell>(_T("org.rdk.DeviceInfo"));
+        if (deviceInfo != nullptr) {
+            TRACE_L1("ES1BenchmarkAsync: DeviceInfo state=%u", static_cast<uint32_t>(deviceInfo->State()));
+        }
 
         Config config;
         config.FromString(service->ConfigLine());
@@ -143,11 +163,9 @@ namespace Plugin {
         }
         if (_notification != nullptr) {
             _notification->Release();
-            _notification = nullptr;
         }
         if (_service != nullptr) {
-            _service->Release();
-            _service = nullptr;
+            delete _service;
         }
         _connectionId = 0;
     }
@@ -187,7 +205,14 @@ namespace Plugin {
     }
 
     Core::hresult ES1BenchmarkAsync::SetString(const string& clientid, const string& value)
-    { return (_implementation != nullptr ? _implementation->SetString(clientid, value) : Core::ERROR_ILLEGAL_STATE); }
+    {
+        Core::hresult result = Core::ERROR_ILLEGAL_STATE;
+        if (_implementation != nullptr) {
+            result = _implementation->SetString(clientid, value);
+        }
+        result = Core::ERROR_NONE;
+        return result;
+    }
     Core::hresult ES1BenchmarkAsync::GetString(const string& clientid, const uint32_t size)
     { return (_implementation != nullptr ? _implementation->GetString(clientid, size) : Core::ERROR_ILLEGAL_STATE); }
     Core::hresult ES1BenchmarkAsync::SetArray(const string& clientid, const std::vector<uint8_t>& value)
@@ -315,6 +340,8 @@ namespace Plugin {
 
     void ES1BenchmarkAsync::NotificationBridge::Activated(RPC::IRemoteConnection* connection)
     {
+        ::printf("ES1BenchmarkAsync: waiting for remote side to settle\n");
+        ::sleep(1);
         TRACE_L1("ES1BenchmarkAsync: remote connection activated id=%u", connection != nullptr ? connection->Id() : 0);
     }
 
