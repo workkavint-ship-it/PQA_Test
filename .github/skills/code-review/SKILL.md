@@ -48,24 +48,12 @@ chat statements, the local exemptions file, and the HTML report.
   `https://github.com/rdkcentral/ThunderTools/blob/5ca4de60fdd49d1ba7bd5907f99fb614cafca1be/PluginQualityAdvisor/rules/thunder-plugin-rules.yaml`
 - Use the severity from the YAML. Severity may only be lowered by the JUDGE step, never raised.
 
-## 4. Add a separate "PQA Validation" section to the review overview
+## 4. PQA Validation summary
 
-Always add this section to the review overview (the summary comment), after Copilot's general summary,
-even when there are no findings. Keep PQA results only in this section; do not mix them into the general
-summary. Use exactly this layout:
+A separate "PQA Validation" comment is generated automatically by the
+`.github/workflows/pqa-validation-summary.yml` workflow from your inline comments. So:
 
-    ## 🧪 PQA Validation – Thunder PluginQualityAdvisor
-
-    **Rules source:** rdkcentral/ThunderTools @ 5ca4de6 (85 plugin rules) <or: "fallback: repository instructions">
-
-    | Plugin | Result | Violations | Warnings | Suggestions |
-    |---|---|---|---|---|
-    | <Plugin> | ❌ Fail / ⚠️ Warnings only / ✅ Pass | <V> | <W> | <S> |
-
-    | Severity | Rule | Location | Issue |
-    |---|---|---|---|
-    | Violation | rule_07 – No delete on COM Interface Pointers | `plugin/X.cpp:123` | One-line description |
-
-- **Result:** ❌ Fail if there is at least one violation, ⚠️ if only warnings or suggestions, ✅ Pass if none.
-- List every PQA finding in the second table, sorted Violation, Warning, Suggestion, matching the inline comments.
-- If the pull request changes no plugin files, write: `No Thunder plugin files changed – PQA validation skipped.`
+- Every PQA finding must be its own inline review comment, and its first line must be exactly
+  `**PQA [Violation] rule_NN – <rule name>**` (or `[Warning]` / `[Suggestion]`), with nothing before it.
+- Put a one-sentence description of the problem on the second line; the workflow uses it in the table.
+- Do not add a PQA table to the review overview; the workflow produces it.
