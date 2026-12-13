@@ -4,6 +4,9 @@ name: PQA Validation Summary
 # Copilot code review applies the Thunder PluginQualityAdvisor rules (.github/skills/code-review) and
 # leaves inline comments that start with "PQA [Severity] rule_NN"; this workflow collects the open ones
 # and summarizes them. It calls no AI model and needs no secrets.
+#
+# Limitation: for pull requests from forks GitHub gives this event a read-only token, so the comment
+# cannot be posted. Same-repository branches (the normal rdk-e workflow) are not affected.
 
 on:
   pull_request_review:
@@ -13,13 +16,13 @@ permissions:
   contents: read
   pull-requests: write
 
-concurrency:
-  group: pqa-validation-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   summarize:
     if: github.event.review.user.login == 'copilot-pull-request-reviewer[bot]'
+    # Job-level so reviews from people (job skipped) never cancel a running summary.
+    concurrency:
+      group: pqa-validation-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - name: Checkout pull request head
@@ -55,7 +58,7 @@ jobs:
                           path
                           line
                           originalLine
-                          comments(first: 1) { nodes { body url author { login } } }
+                          comments(first: 1) { nodes { body url author { login __typename } } }
                         }
                       }
                     }
@@ -87,7 +90,9 @@ jobs:
             for (const t of threads) {
               const c = t.comments.nodes[0];
               if (!c || t.isResolved || t.isOutdated) continue;
-              if (!/copilot/i.test(c.author ? c.author.login : '')) continue;
+              // Only the Copilot code review bot (exact login, never a user account such as "copilot-fan").
+              const author = c.author || {};
+              if (author.__typename === 'User' || !/^(copilot-pull-request-reviewer|Copilot)(\[bot\])?$/.test(author.login || '')) continue;
               const m = header.exec(c.body || '');
               if (!m) continue;
               const severity = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
@@ -128,7 +133,8 @@ jobs:
                   + `Rules: [rdkcentral/ThunderTools PluginQualityAdvisor](https://github.com/rdkcentral/ThunderTools/tree/master/PluginQualityAdvisor).</sub>\n`;
 
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
-            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            const existing = comments.find((c) => c.user && c.user.type === 'Bot'
+              && c.user.login === 'github-actions[bot]' && c.body && c.body.includes(marker));
             if (existing) {
               await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
             } else {
