@@ -17,7 +17,7 @@ jobs, plugin-owned threads) before flagging.
 - <a id="rule_58"></a>**rule_58 [Violation]** JSON-RPC handlers are safe for concurrent calls: only local state, or shared state under a lock.
 - <a id="rule_59"></a>**rule_59 [Violation]** `IPlugin::INotification` callbacks (`Activated`, `Deactivated`, `Unavailable`) never block, wait or do I/O.
 - <a id="rule_60"></a>**rule_60 [Suggestion]** Keep critical sections minimal; no I/O, blocking calls or callbacks while holding a lock.
-- <a id="rule_61"></a>**rule_61 [Violation]** Every thread the plugin starts is stopped and joined before `Deinitialize()` returns.
+- <a id="rule_61"></a>**rule_61 [Violation]** Every thread the plugin starts is stopped and joined before `Deinitialize()` returns, or detached with a guarantee that it can no longer touch plugin or framework state.
 - <a id="rule_74"></a>**rule_74 [Warning]** Prefer `Core::WorkerPool` jobs over `std::thread` / `pthread_create` for background work.
 - <a id="rule_75"></a>**rule_75 [Warning]** Do not make an outbound COM-RPC call inside an inbound COM-RPC notification; dispatch it asynchronously.
 - <a id="rule_82"></a>**rule_82 [Warning]** No `sleep()`, `usleep()`, `std::this_thread::sleep_for()` or busy-wait polling; use timers, condition variables or events.

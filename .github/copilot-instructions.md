@@ -1,9 +1,11 @@
 # Thunder plugin review guidelines
 
-This repository contains Thunder (WPEFramework) plugins. When reviewing a pull request, apply the
-Thunder PluginQualityAdvisor rules in `.github/instructions/*.instructions.md` in addition to normal
-review practice. The rules come from
-[rdkcentral/ThunderTools PluginQualityAdvisor](https://github.com/rdkcentral/ThunderTools/tree/master/PluginQualityAdvisor/rules).
+This repository contains Thunder (WPEFramework) plugins. When reviewing a pull request that changes
+plugin code, use the `code-review` agent skill (`.github/skills/code-review/SKILL.md`). It loads the
+official PluginQualityAdvisor prompt and all 85 rules from
+[rdkcentral/ThunderTools](https://github.com/rdkcentral/ThunderTools/tree/master/PluginQualityAdvisor).
+The files in `.github/instructions/pqa-*.instructions.md` are a condensed summary of the same rules;
+use them only if the upstream files cannot be loaded. The upstream rule text wins on any difference.
 
 ## How to review
 
@@ -16,11 +18,11 @@ review practice. The rules come from
 
 ## How to write each comment
 
-Start every comment with the severity and rule ID, then explain the problem and the fix:
+Start every PQA comment with `PQA`, the severity and the rule ID, then explain the problem and the fix:
 
-    **[Violation] PQA rule_17 – IShell AddRef in Initialize**
+    **PQA [Violation] rule_17 – IShell AddRef in Initialize**
     `_service` is stored without `AddRef()`. Call `_service->AddRef()` after assigning it.
-    Refer: .github/instructions/pqa-lifecycle.instructions.md#rule_17
+    Refer: https://github.com/rdkcentral/ThunderTools/blob/5ca4de60fdd49d1ba7bd5907f99fb614cafca1be/PluginQualityAdvisor/rules/thunder-plugin-rules.yaml
 
 Severity meaning:
 
@@ -28,5 +30,5 @@ Severity meaning:
 - **Warning**: likely defect or strong convention breach; should be fixed.
 - **Suggestion**: improvement or style; optional.
 
-Use the severity listed next to each rule. Always include the rule ID and a link to the instruction
-file section so the author can find the full rule.
+Use the severity defined for each rule. Always include the rule ID and a link to the rule so the
+author can find it. Keep general (non-PQA) review comments separate and without the `PQA` prefix.

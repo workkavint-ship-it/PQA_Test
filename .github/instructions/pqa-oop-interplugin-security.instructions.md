@@ -14,7 +14,7 @@ applyTo: "**/*.h,**/*.hpp,**/*.cpp,**/*.cc"
 
 - <a id="rule_57"></a>**rule_57 [Warning]** No hard dependency on other plugins being present; acquire them dynamically and observe `IPlugin::INotification`.
 - <a id="rule_71"></a>**rule_71 [Violation]** Do not use `ILocalDispatcher`; it bypasses security token checks. Use a direct COM-RPC interface.
-- <a id="rule_73"></a>**rule_73 [Warning]** Store long-lived proxies to other plugins in `PluginSmartInterfaceType`, not raw pointers or `RPC::SmartInterfaceType`.
+- <a id="rule_73"></a>**rule_73 [Warning]** Store long-lived proxies to other plugins in `PluginSmartInterfaceType`, not raw pointers or `RPC::SmartInterfaceType`. Exceptions: `IController` proxies; and a class deriving from `RPC::SmartInterfaceType` whose `Operational()` registers/unregisters for plugin lifecycle events (verify it handles deactivation).
 - <a id="rule_76"></a>**rule_76 [Warning]** Do not call `IController::Persist()`; it does nothing on release builds.
 - <a id="rule_79"></a>**rule_79 [Warning]** No hard-coded callsigns (for example `"org.rdk.DeviceInfo"`); read them from configuration.
 

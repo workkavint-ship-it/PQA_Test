@@ -26,6 +26,6 @@ applyTo: "**/*.h,**/*.hpp,**/*.cpp,**/*.cc"
 - <a id="rule_27"></a>**rule_27 [Violation]** `Initialize()` must not call `Deinitialize()`; `Deinitialize()` must tolerate partial initialization (null checks).
 - <a id="rule_28"></a>**rule_28 [Violation]** The destructor must not depend on the lifecycle (no `Release()` of service pointers); that belongs in `Deinitialize()`.
 - <a id="rule_41"></a>**rule_41 [Violation]** `Deinitialize()` releases resources in reverse order of acquisition.
-- <a id="rule_51"></a>**rule_51 [Violation]** Missing or invalid configuration makes `Initialize()` return a non-empty error.
+- <a id="rule_51"></a>**rule_51 [Violation]** Configuration errors (a missing required field, an invalid or out-of-range value) make `Initialize()` return a non-empty error. Optional settings that fall back to defaults are fine.
 - <a id="rule_62"></a>**rule_62 [Violation]** Every released pointer is nulled, and no worker, job or callback can touch framework pointers after `Deinitialize()` returns.
-- <a id="rule_83"></a>**rule_83 [Violation]** No blocking work in `Initialize()` (or the OOP `Configure()`): no network calls, waits, sleeps, process spawning or long synchronous I/O.
+- <a id="rule_83"></a>**rule_83 [Violation]** No heavy work in `Initialize()` (or the OOP `Configure()`). Flag only: process spawning, synchronous network calls, `sleep()`-style delays, blocking D-Bus/GLib calls, waits with no timeout, and large blocking file or directory I/O. Short waits with a known fixed timeout are allowed. Do not flag the OOP `Configure()`/`Register()` call itself; check what its implementation does.
