@@ -32,3 +32,11 @@ Severity meaning:
 
 Use the severity defined for each rule. Always include the rule ID and a link to the rule so the
 author can find it. Keep general (non-PQA) review comments separate and without the `PQA` prefix.
+
+## PQA Validation section in the review overview
+
+Every review must include a separate section titled `## 🧪 PQA Validation – Thunder PluginQualityAdvisor`
+in the overview comment, after the general summary, even when nothing is found. It contains a
+per-plugin result table (Result, Violations, Warnings, Suggestions) and a table listing every PQA
+finding (Severity, Rule, Location, Issue). The exact layout is defined in
+`.github/skills/code-review/SKILL.md`, step 4. Do not mix PQA findings into the general summary.
