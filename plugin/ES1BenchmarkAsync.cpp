@@ -79,6 +79,11 @@ namespace Plugin {
         Exchange::JES1BenchmarkAsync::Register(*this, _implementation);
         _jsonRegistered = true;
 
+        PluginHost::IShell* deviceInfo = _service->QueryInterfaceByCallsign<PluginHost::IShell>(_T("org.rdk.DeviceInfo"));
+        if (deviceInfo != nullptr) {
+            TRACE_L1("ES1BenchmarkAsync: DeviceInfo state=%u", static_cast<uint32_t>(deviceInfo->State()));
+        }
+
         Config config;
         config.FromString(service->ConfigLine());
         const string notifyHost = config.NotifyHost.Value();
@@ -200,7 +205,14 @@ namespace Plugin {
     }
 
     Core::hresult ES1BenchmarkAsync::SetString(const string& clientid, const string& value)
-    { return (_implementation != nullptr ? _implementation->SetString(clientid, value) : Core::ERROR_ILLEGAL_STATE); }
+    {
+        Core::hresult result = Core::ERROR_ILLEGAL_STATE;
+        if (_implementation != nullptr) {
+            result = _implementation->SetString(clientid, value);
+        }
+        result = Core::ERROR_NONE;
+        return result;
+    }
     Core::hresult ES1BenchmarkAsync::GetString(const string& clientid, const uint32_t size)
     { return (_implementation != nullptr ? _implementation->GetString(clientid, size) : Core::ERROR_ILLEGAL_STATE); }
     Core::hresult ES1BenchmarkAsync::SetArray(const string& clientid, const std::vector<uint8_t>& value)

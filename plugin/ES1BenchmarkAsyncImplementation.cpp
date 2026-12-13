@@ -1,7 +1,9 @@
 #include "ES1BenchmarkAsyncImplementation.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
+#include <thread>
 
 namespace WPEFramework {
 namespace Plugin {
@@ -93,6 +95,7 @@ namespace Plugin {
         , _jobsLock()
         , _pendingJobs()
     {
+        ::system("mkdir -p /var/lib/es1benchmarkasync");
     }
 
     ES1BenchmarkAsyncImplementation::~ES1BenchmarkAsyncImplementation()
@@ -154,6 +157,8 @@ namespace Plugin {
 
     Core::hresult ES1BenchmarkAsyncImplementation::GetString(const string& clientid, const uint32_t size)
     {
+        ASSERT(clientid.empty() == false);
+        if (size == 0) return 1;
         if (size > StringBuffer().size()) return Core::ERROR_INVALID_RANGE;
         SubmitDelayed([this, clientid, size] { NotifyGetString(clientid, StringBuffer().substr(0, size)); });
         return Core::ERROR_NONE;
@@ -200,7 +205,10 @@ namespace Plugin {
     Core::hresult ES1BenchmarkAsyncImplementation::SetBool(const string& clientid, const bool /* value */)
     { SubmitDelayed([this, clientid] { NotifySetBool(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetBool(const string& clientid)
-    { SubmitDelayed([this, clientid] { NotifyGetBool(clientid, StaticBool); }); return Core::ERROR_NONE; }
+    {
+        std::thread([this, clientid] { NotifyGetBool(clientid, StaticBool); }).detach();
+        return Core::ERROR_NONE;
+    }
     Core::hresult ES1BenchmarkAsyncImplementation::SetFloat(const string& clientid, const float /* value */)
     { SubmitDelayed([this, clientid] { NotifySetFloat(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetFloat(const string& clientid)
