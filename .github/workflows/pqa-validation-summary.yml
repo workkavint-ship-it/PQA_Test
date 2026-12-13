@@ -1,0 +1,137 @@
+name: PQA Validation Summary
+
+# Posts a separate "PQA Validation" comment on the pull request after Copilot code review finishes.
+# Copilot code review applies the Thunder PluginQualityAdvisor rules (.github/skills/code-review) and
+# leaves inline comments that start with "PQA [Severity] rule_NN"; this workflow collects the open ones
+# and summarizes them. It calls no AI model and needs no secrets.
+
+on:
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: pqa-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  summarize:
+    if: github.event.review.user.login == 'copilot-pull-request-reviewer[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout pull request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Post PQA Validation comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const marker = '<!-- pqa-validation-summary -->';
+            const { owner, repo } = context.repo;
+            const number = context.payload.pull_request.number;
+            const headSha = context.payload.pull_request.head.sha;
+
+            // Open, non-outdated Copilot review threads.
+            const threads = [];
+            let cursor = null;
+            do {
+              const res = await github.graphql(`
+                query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequest(number: $number) {
+                      reviewThreads(first: 100, after: $cursor) {
+                        pageInfo { hasNextPage endCursor }
+                        nodes {
+                          isResolved
+                          isOutdated
+                          path
+                          line
+                          originalLine
+                          comments(first: 1) { nodes { body url author { login } } }
+                        }
+                      }
+                    }
+                  }
+                }`, { owner, repo, number, cursor });
+              const page = res.repository.pullRequest.reviewThreads;
+              threads.push(...page.nodes);
+              cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+            } while (cursor);
+
+            // Accepts "**PQA [Violation] rule_07 – Name**" and "**[Violation] PQA rule_07 – Name**".
+            const header = /^\s*\*\*\s*(?:PQA\s*)?\[?\s*(Violation|Warning|Suggestion)\s*\]?\s*(?:PQA\s*)?(rule_\d+)\s*[–—-]\s*(.+?)\s*\*\*/i;
+            const cell = (s) => String(s).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+            const order = { Violation: 0, Warning: 1, Suggestion: 2 };
+
+            // A plugin is the outermost folder that contains Module.h.
+            const pluginRoot = (file) => {
+              let root = null;
+              let dir = path.posix.dirname(file);
+              while (true) {
+                if (fs.existsSync(path.join(dir === '.' ? '' : dir, 'Module.h'))) root = dir;
+                if (dir === '.' || dir === '/' || dir === '') break;
+                dir = path.posix.dirname(dir);
+              }
+              return root;
+            };
+
+            const findings = [];
+            for (const t of threads) {
+              const c = t.comments.nodes[0];
+              if (!c || t.isResolved || t.isOutdated) continue;
+              if (!/copilot/i.test(c.author ? c.author.login : '')) continue;
+              const m = header.exec(c.body || '');
+              if (!m) continue;
+              const severity = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
+              const issue = (c.body.split('\n').slice(1).map((l) => l.trim())
+                .find((l) => l && !/^refer/i.test(l)) || '').slice(0, 160);
+              findings.push({
+                severity, rule: m[2], name: m[3], path: t.path,
+                line: t.line || t.originalLine, url: c.url, issue,
+                plugin: pluginRoot(t.path) || '(outside plugin folders)',
+              });
+            }
+            findings.sort((a, b) => order[a.severity] - order[b.severity] || a.path.localeCompare(b.path) || a.line - b.line);
+
+            // Plugins touched by this pull request, so clean plugins are listed as passing.
+            const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: number, per_page: 100 });
+            const plugins = new Set(files.filter((f) => f.status !== 'removed').map((f) => pluginRoot(f.filename)).filter(Boolean));
+            findings.forEach((f) => plugins.add(f.plugin));
+
+            let body = `${marker}\n## 🧪 PQA Validation – Thunder PluginQualityAdvisor\n\n`;
+            if (plugins.size === 0) {
+              body += 'No Thunder plugin files changed – PQA validation skipped.\n';
+            } else {
+              body += '| Plugin | Result | Violations | Warnings | Suggestions |\n|---|---|---|---|---|\n';
+              for (const p of [...plugins].sort()) {
+                const n = (s) => findings.filter((f) => f.plugin === p && f.severity === s).length;
+                const v = n('Violation'), w = n('Warning'), s = n('Suggestion');
+                const result = v ? '❌ Fail' : (w || s) ? '⚠️ Warnings only' : '✅ Pass';
+                body += `| \`${cell(p)}\` | ${result} | ${v} | ${w} | ${s} |\n`;
+              }
+              if (findings.length) {
+                body += '\n| Severity | Rule | Location | Issue |\n|---|---|---|---|\n';
+                for (const f of findings) {
+                  body += `| ${f.severity} | ${f.rule} – ${cell(f.name)} | [\`${cell(f.path)}:${f.line}\`](${f.url}) | ${cell(f.issue)} |\n`;
+                }
+              }
+            }
+            body += `\n<sub>Collected from open Copilot code review comments tagged \`PQA\` for commit ${headSha.slice(0, 7)}. `
+                  + `Rules: [rdkcentral/ThunderTools PluginQualityAdvisor](https://github.com/rdkcentral/ThunderTools/tree/master/PluginQualityAdvisor).</sub>\n`;
+
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number: number, body });
+            }
+            core.info(`PQA findings: ${findings.length}; plugins: ${[...plugins].join(', ') || 'none'}`);
