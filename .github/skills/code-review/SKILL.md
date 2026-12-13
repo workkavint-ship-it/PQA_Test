@@ -16,9 +16,10 @@ Use the GitHub MCP server (`get_file_contents`) to read these files from the pub
 1. `PluginQualityAdvisor/Prompts/thunder-plugin-review.prompt.md`: the review methodology.
 2. `PluginQualityAdvisor/rules/thunder-plugin-rules.yaml`: all 85 rules (`rule_01` to `rule_85`).
 
-Read both files completely. Confirm the last rule loaded is `rule_85`; if a read is truncated, keep
-reading until the end. If the files cannot be fetched, use `.github/instructions/pqa-*.instructions.md`
-in this repository instead, and say so in the review overview.
+Read both files completely. Confirm that all 85 distinct rule IDs (`rule_01` to `rule_85`) were loaded.
+`rule_85` is in `phase_7_checkpoints`; the file ends with `general_rules` (last is `rule_84`). If a read
+is truncated, keep reading until the end. If the files cannot be fetched, use
+`.github/instructions/pqa-*.instructions.md` in this repository instead, and say so in the review overview.
 
 ## 2. Review the plugin the way the PQA prompt describes
 
@@ -42,7 +43,8 @@ chat statements, the local exemptions file, and the HTML report.
 
       **PQA [Violation|Warning|Suggestion] rule_NN – <rule name>**
 
-  followed by a short explanation and the fix from the rule's `fix_template`. End with a link to the rule:
+  followed by a short explanation and the fix: use the rule's `fix_template` when it has one, otherwise
+  derive the fix from the rule's `review_question` and the code. End with a link to the rule:
   `https://github.com/rdkcentral/ThunderTools/blob/5ca4de60fdd49d1ba7bd5907f99fb614cafca1be/PluginQualityAdvisor/rules/thunder-plugin-rules.yaml`
 - Use the severity from the YAML. Severity may only be lowered by the JUDGE step, never raised.
 
