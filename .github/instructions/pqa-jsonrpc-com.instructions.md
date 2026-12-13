@@ -18,7 +18,7 @@ applyTo: "**/*.h,**/*.hpp,**/*.cpp,**/*.cc"
 ## COM interfaces and reference counting
 
 - <a id="rule_30"></a>**rule_30 [Violation]** Notification subscribers implement the interface's `INotification`, have an `INTERFACE_MAP`, and are held as `Core::SinkType<>`.
-- <a id="rule_38"></a>**rule_38 [Violation]** COM interface methods return `Core::hresult` (Thunder 5+), with `/* @out */` parameters.
+- <a id="rule_38"></a>**rule_38 [Violation]** Methods of `@json` COM interfaces return `Core::hresult` (Thunder 5+), with `/* @out */` parameters. For COM-RPC-only interfaces (no `@json`) this is only a Suggestion. Notification/event methods (`@event`) return `void`; do not flag them.
 - <a id="rule_43"></a>**rule_43 [Violation]** Every `AddRef()` is balanced by exactly one `Release()` on all paths, including error paths.
 - <a id="rule_56"></a>**rule_56 [Violation]** Interfaces passed in, returned or stored keep correct reference counts: AddRef when storing, Release when done, no leak or double release.
 - <a id="rule_63"></a>**rule_63 [Violation]** Check the result of every `Core::hresult` call; do not ignore errors.
