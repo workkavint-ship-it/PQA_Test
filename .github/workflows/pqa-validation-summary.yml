@@ -5,12 +5,16 @@ name: PQA Validation Summary
 # leaves inline comments that start with "PQA [Severity] rule_NN"; this workflow collects the open ones
 # and summarizes them. It calls no AI model and needs no secrets.
 #
-# Limitation: for pull requests from forks GitHub gives this event a read-only token, so the comment
-# cannot be posted. Same-repository branches (the normal rdk-e workflow) are not affected.
+# It is triggered by pull request events from people (open, push, requesting Copilot as reviewer), not
+# by Copilot's review itself, so GitHub never asks for "Approve and run". It then waits for Copilot's
+# review of the current commit before summarizing.
+#
+# Limitation: for pull requests from forks GitHub gives a read-only token, so the comment cannot be
+# posted. Same-repository branches (the normal rdk-e workflow) are not affected.
 
 on:
-  pull_request_review:
-    types: [submitted]
+  pull_request:
+    types: [opened, reopened, synchronize, review_requested]
 
 permissions:
   contents: read
@@ -18,20 +22,58 @@ permissions:
 
 jobs:
   summarize:
-    if: github.event.review.user.login == 'copilot-pull-request-reviewer[bot]'
-    # Job-level so reviews from people (job skipped) never cancel a running summary.
+    # A newer push or review request replaces the previous wait.
     concurrency:
       group: pqa-validation-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
+      - name: Wait for Copilot code review of this commit
+        id: wait
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const number = context.payload.pull_request.number;
+            const headSha = context.payload.pull_request.head.sha;
+            const isCopilot = (login) => /^(copilot-pull-request-reviewer|Copilot)(\[bot\])?$/.test(login || '');
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const deadline = Date.now() + 25 * 60 * 1000;
+            // Automatic Copilot reviews can be requested a little after the pull request event.
+            const requestGrace = Date.now() + 2 * 60 * 1000;
+
+            while (true) {
+              const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: number, per_page: 100 });
+              if (reviews.some((r) => isCopilot(r.user && r.user.login) && r.commit_id === headSha)) {
+                core.info('Copilot has reviewed this commit.');
+                core.setOutput('reviewed', 'true');
+                return;
+              }
+              const { data: requested } = await github.rest.pulls.listRequestedReviewers({ owner, repo, pull_number: number });
+              if (!requested.users.some((u) => isCopilot(u.login)) && Date.now() > requestGrace) {
+                core.info('Copilot review is not requested for this commit; nothing to summarize.');
+                core.setOutput('reviewed', 'false');
+                return;
+              }
+              if (Date.now() > deadline) {
+                core.warning('Timed out waiting for Copilot code review.');
+                core.setOutput('reviewed', 'false');
+                return;
+              }
+              core.info('Waiting for Copilot code review...');
+              await sleep(20000);
+            }
+
       - name: Checkout pull request head
+        if: steps.wait.outputs.reviewed == 'true'
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
       - name: Post PQA Validation comment
+        if: steps.wait.outputs.reviewed == 'true'
         uses: actions/github-script@v7
         with:
           script: |
