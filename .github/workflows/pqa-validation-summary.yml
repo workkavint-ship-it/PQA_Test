@@ -9,11 +9,15 @@ name: PQA Validation Summary
 # by Copilot's review itself, so GitHub never asks for "Approve and run". It then waits for Copilot's
 # review of the current commit before summarizing.
 #
-# Limitation: for pull requests from forks GitHub gives a read-only token, so the comment cannot be
-# posted. Same-repository branches (the normal rdk-e workflow) are not affected.
+# Same-repository pull requests run on `pull_request`. Pull requests from forks get a read-only token
+# there, so they run on `pull_request_target` instead, which uses the base repository's token and the
+# workflow from the base branch. The pull request's code is never checked out or executed: plugin
+# folders are found through the GitHub API.
 
 on:
   pull_request:
+    types: [opened, reopened, synchronize, review_requested]
+  pull_request_target:
     types: [opened, reopened, synchronize, review_requested]
 
 permissions:
@@ -22,6 +26,9 @@ permissions:
 
 jobs:
   summarize:
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository)
     # A newer push or review request replaces the previous wait.
     concurrency:
       group: pqa-validation-${{ github.event.pull_request.number }}
@@ -65,19 +72,11 @@ jobs:
               await sleep(20000);
             }
 
-      - name: Checkout pull request head
-        if: steps.wait.outputs.reviewed == 'true'
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-
       - name: Post PQA Validation comment
         if: steps.wait.outputs.reviewed == 'true'
         uses: actions/github-script@v7
         with:
           script: |
-            const fs = require('fs');
             const path = require('path');
             const marker = '<!-- pqa-validation-summary -->';
             const { owner, repo } = context.repo;
@@ -116,12 +115,18 @@ jobs:
             const cell = (s) => String(s).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
             const order = { Violation: 0, Warning: 1, Suggestion: 2 };
 
-            // A plugin is the outermost folder that contains Module.h.
+            // A plugin is the outermost folder that contains Module.h, read from the head commit's tree
+            // through the API (fork commits are available in the base repository; nothing is checked out).
+            const { data: tree } = await github.rest.git.getTree({ owner, repo, tree_sha: headSha, recursive: 'true' });
+            const moduleDirs = new Set(tree.tree
+              .filter((e) => e.type === 'blob' && path.posix.basename(e.path) === 'Module.h')
+              .map((e) => path.posix.dirname(e.path)));
+            if (tree.truncated) core.warning('Repository tree is truncated; some plugin folders may not be detected.');
             const pluginRoot = (file) => {
               let root = null;
               let dir = path.posix.dirname(file);
               while (true) {
-                if (fs.existsSync(path.join(dir === '.' ? '' : dir, 'Module.h'))) root = dir;
+                if (moduleDirs.has(dir)) root = dir;
                 if (dir === '.' || dir === '/' || dir === '') break;
                 dir = path.posix.dirname(dir);
               }
