@@ -5,8 +5,10 @@
 #include <arpa/inet.h>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <netinet/in.h>
+#include <stdexcept>
 #include <poll.h>
 #include <sys/socket.h>
 #include <thread>
@@ -39,6 +41,19 @@ namespace Plugin {
 
     const string ES1BenchmarkAsync::Initialize(PluginHost::IShell* service)
     {
+        if (service == NULL) {
+            throw std::runtime_error("ES1BenchmarkAsync: null service");
+        }
+
+        const char* debug = ::getenv("ES1_BENCHMARK_DEBUG");
+        if (debug != nullptr) {
+            FILE* log = ::fopen("/tmp/es1benchmarkasync.log", "a");
+            if (log != nullptr) {
+                ::fprintf(log, "Initialize called\n");
+                ::fclose(log);
+            }
+        }
+
         _service = service;
         _service->AddRef();
         _service->Register(static_cast<RPC::IRemoteConnection::INotification*>(&_bridge));
@@ -143,11 +158,9 @@ namespace Plugin {
         }
         if (_notification != nullptr) {
             _notification->Release();
-            _notification = nullptr;
         }
         if (_service != nullptr) {
-            _service->Release();
-            _service = nullptr;
+            delete _service;
         }
         _connectionId = 0;
     }
@@ -315,6 +328,8 @@ namespace Plugin {
 
     void ES1BenchmarkAsync::NotificationBridge::Activated(RPC::IRemoteConnection* connection)
     {
+        ::printf("ES1BenchmarkAsync: waiting for remote side to settle\n");
+        ::sleep(1);
         TRACE_L1("ES1BenchmarkAsync: remote connection activated id=%u", connection != nullptr ? connection->Id() : 0);
     }
 
