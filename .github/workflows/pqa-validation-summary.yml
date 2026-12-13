@@ -23,6 +23,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  actions: read
 
 jobs:
   summarize:
@@ -47,8 +48,17 @@ jobs:
             const isCopilot = (login) => /^(copilot-pull-request-reviewer|Copilot)(\[bot\])?$/.test(login || '');
             const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
             const deadline = Date.now() + 25 * 60 * 1000;
-            // Automatic Copilot reviews can be requested a little after the pull request event.
-            const requestGrace = Date.now() + 2 * 60 * 1000;
+            // Copilot does not always appear in the requested-reviewer list, and its review run can start
+            // a little after the pull request event, so allow a short grace period before giving up.
+            const startGrace = Date.now() + 3 * 60 * 1000;
+            const requestedNow = context.payload.action === 'review_requested'
+              && isCopilot(context.payload.requested_reviewer && context.payload.requested_reviewer.login);
+
+            // Copilot code review runs as a GitHub Actions run named "Running Copilot Code Review".
+            const copilotRunActive = async () => {
+              const { data } = await github.rest.actions.listWorkflowRunsForRepo({ owner, repo, head_sha: headSha, per_page: 50 });
+              return data.workflow_runs.some((r) => /copilot code review/i.test(r.name || '') && r.status !== 'completed');
+            };
 
             while (true) {
               const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: number, per_page: 100 });
@@ -58,8 +68,11 @@ jobs:
                 return;
               }
               const { data: requested } = await github.rest.pulls.listRequestedReviewers({ owner, repo, pull_number: number });
-              if (!requested.users.some((u) => isCopilot(u.login)) && Date.now() > requestGrace) {
-                core.info('Copilot review is not requested for this commit; nothing to summarize.');
+              const pending = requestedNow
+                || requested.users.some((u) => isCopilot(u.login))
+                || await copilotRunActive();
+              if (!pending && Date.now() > startGrace) {
+                core.info('No Copilot code review is pending for this commit; nothing to summarize.');
                 core.setOutput('reviewed', 'false');
                 return;
               }
