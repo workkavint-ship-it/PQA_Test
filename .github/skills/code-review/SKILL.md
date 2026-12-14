@@ -42,7 +42,7 @@ chat statements, the local exemptions file, and the HTML report.
   Existing issues in unchanged code are out of scope.
 - One inline comment per finding, on the exact line, starting with:
 
-      **PQA [Violation|Warning|Suggestion] rule_NN – <rule name>**
+      **PQA [Violation|Warning|Suggestion] rule_NN – <title> (Plugin Quality Advisor)**
 
   followed by a short explanation and the fix: use the rule's `fix_template` when it has one, otherwise
   derive the fix from the rule's `review_question` and the code. End with a link to the rule:
@@ -55,15 +55,20 @@ A separate "PQA Validation" comment is generated automatically by the
 `.github/workflows/pqa-validation-summary.yml` workflow from your inline comments. So:
 
 - Every PQA finding must be its own inline review comment, and its first line must be exactly
-  `**PQA [Violation] rule_NN – <rule name>**` (or `[Warning]` / `[Suggestion]`), with nothing before it.
+  `**PQA [Violation] rule_NN – <title> (Plugin Quality Advisor)**` (or `[Warning]` / `[Suggestion]`),
+  with nothing before it.
 - Line 2: a one-sentence description of the problem.
 - Line 3: `**Fix:**` followed by a one-sentence solution. Use the rule's `fix_template` when it has one,
   otherwise derive it from the rule's `review_question` and the code.
 - Then the `Refer:` link. The workflow uses lines 2 and 3 for the Issue and Solution columns.
-- Comment title (the short heading shown above the comment and in the review overview's issue list):
-  a short action of at most 45 characters, followed by ` (Plugin Quality Advisor)`, e.g.
-  `Release the COM interface instead of deleting it (Plugin Quality Advisor)`. Keep the action short
-  so the suffix is not cut off in the overview. Non-PQA comment titles must not use this suffix.
+- `<title>` is a short action of at most 45 characters, e.g. `Release the COM interface`. Every PQA
+  finding has ONE title, always followed by ` (Plugin Quality Advisor)`, and it is used unchanged in
+  both places: the first line of the inline comment, and the review overview's issue list (the list
+  of open issues with their severity). Do not reword PQA titles in the overview; copy them exactly,
+  suffix included, e.g. `Release the COM interface (Plugin Quality Advisor)`.
+- Non-PQA (general) comments must not use the suffix, in either place.
+- Before submitting, check every entry in the overview's issue list: each PQA finding ends with
+  ` (Plugin Quality Advisor)`, each general finding does not.
 - Report each PQA finding once: one comment per rule per line, even if several rules overlap; do not
   repeat a finding that is already reported on the same line.
 - Do not add a PQA table to the review overview; the workflow produces it.

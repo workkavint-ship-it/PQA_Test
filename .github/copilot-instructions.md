@@ -22,9 +22,10 @@ use them only if the upstream files cannot be loaded. The upstream rule text win
 
 ## How to write each comment
 
-Start every PQA comment with `PQA`, the severity and the rule ID, then the problem, the fix and the link:
+Start every PQA comment with `PQA`, the severity, the rule ID and the title, then the problem, the fix
+and the link:
 
-    **PQA [Violation] rule_17 – IShell AddRef in Initialize**
+    **PQA [Violation] rule_17 – AddRef the stored IShell (Plugin Quality Advisor)**
     `_service` is stored without `AddRef()`, so it can be released while still in use.
     **Fix:** Call `_service->AddRef()` right after `_service = service;` and release it in `Deinitialize()`.
     Refer: https://github.com/rdkcentral/ThunderTools/blob/5ca4de60fdd49d1ba7bd5907f99fb614cafca1be/PluginQualityAdvisor/rules/thunder-plugin-rules.yaml
@@ -38,14 +39,27 @@ Severity meaning:
 Use the severity defined for each rule. Always include the rule ID and a link to the rule so the
 author can find it. Keep general (non-PQA) review comments separate and without the `PQA` prefix.
 
-Give every PQA comment a title of at most 45 characters followed by ` (Plugin Quality Advisor)`, for
-example `Add AddRef for the stored IShell (Plugin Quality Advisor)`, so PQA findings are recognizable in
-the review overview's issue list. Non-PQA comment titles must not use this suffix. Report each PQA
-finding only once per rule and line.
+Report each PQA finding only once per rule and line.
+
+## Required: the `(Plugin Quality Advisor)` suffix on every PQA title
+
+Every PQA finding has ONE title: a short action of at most 45 characters followed by
+` (Plugin Quality Advisor)`, for example `AddRef the stored IShell (Plugin Quality Advisor)`.
+Use that same title, with the suffix, in BOTH places:
+
+1. The first line of the inline comment, after the rule ID:
+   `**PQA [Violation] rule_17 – AddRef the stored IShell (Plugin Quality Advisor)**`
+2. The issue list in the review overview (the list of open issues with their severity). Do not
+   reword PQA titles there; copy the title exactly, including ` (Plugin Quality Advisor)`:
+   `AddRef the stored IShell (Plugin Quality Advisor)`
+
+Non-PQA (general) comments must NOT use the suffix, in either place. Before submitting the review,
+check every entry in the overview's issue list: each PQA finding must end with
+` (Plugin Quality Advisor)` and each general finding must not.
 
 ## PQA Validation summary
 
 A workflow (`.github/workflows/pqa-validation-summary.yml`) posts a separate "PQA Validation" comment
-built from the inline comments that start with `**PQA [Severity] rule_NN – <name>**`. Keep that exact
-first line, put a one-sentence problem description on the second line and `**Fix:** <solution>` on
+built from the inline comments that start with `**PQA [Severity] rule_NN – <title> (Plugin Quality Advisor)**`.
+Keep that exact first line, put a one-sentence problem description on the second line and `**Fix:** <solution>` on
 the third line. Do not add a PQA table to the review overview.
