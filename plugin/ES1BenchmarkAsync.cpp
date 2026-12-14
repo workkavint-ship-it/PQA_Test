@@ -5,6 +5,7 @@
 #include <arpa/inet.h>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <netinet/in.h>
 #include <poll.h>
@@ -39,6 +40,18 @@ namespace Plugin {
 
     const string ES1BenchmarkAsync::Initialize(PluginHost::IShell* service)
     {
+        printf("ES1BenchmarkAsync: Initialize called\n");
+
+        ::system("mkdir -p /tmp/es1benchmark");
+        FILE* marker = ::fopen("/tmp/es1benchmark/boot.marker", "w");
+        if (marker != NULL) {
+            ::fprintf(marker, "%llu\n", static_cast<unsigned long long>(UnixMicroseconds()));
+            ::fclose(marker);
+        }
+
+        // Give the out-of-process host time to come up before connecting.
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
         _service = service;
         _service->AddRef();
         _service->Register(static_cast<RPC::IRemoteConnection::INotification*>(&_bridge));
@@ -127,7 +140,7 @@ namespace Plugin {
 
         if (_implementation != nullptr) {
             _implementation->Unregister(&_bridge);
-            RPC::IRemoteConnection* connection = (_service != nullptr) ? _service->RemoteConnection(_connectionId) : nullptr;
+            RPC::IRemoteConnection* connection = (_service != nullptr) ? _service->RemoteConnection(_connectionId) : NULL;
             const uint32_t result = _implementation->Release();
             _implementation = nullptr;
             if (connection != nullptr) {
@@ -143,7 +156,6 @@ namespace Plugin {
         }
         if (_notification != nullptr) {
             _notification->Release();
-            _notification = nullptr;
         }
         if (_service != nullptr) {
             _service->Release();
