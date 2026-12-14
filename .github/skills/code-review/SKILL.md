@@ -6,7 +6,8 @@ description: Thunder PluginQualityAdvisor (PQA) review for pull requests that ch
 # Thunder PluginQualityAdvisor (PQA) pull request review
 
 Use this skill when the pull request changes any file inside a Thunder plugin folder.
-A plugin folder is the outermost folder that contains a `Module.h`.
+A plugin folder is the outermost folder that contains a `Module.h`, except interface definition folders
+such as `interfaces/`.
 
 ## 1. Load the official PQA prompt and rules (do not use memory)
 
@@ -55,5 +56,14 @@ A separate "PQA Validation" comment is generated automatically by the
 
 - Every PQA finding must be its own inline review comment, and its first line must be exactly
   `**PQA [Violation] rule_NN – <rule name>**` (or `[Warning]` / `[Suggestion]`), with nothing before it.
-- Put a one-sentence description of the problem on the second line; the workflow uses it in the table.
+- Line 2: a one-sentence description of the problem.
+- Line 3: `**Fix:**` followed by a one-sentence solution. Use the rule's `fix_template` when it has one,
+  otherwise derive it from the rule's `review_question` and the code.
+- Then the `Refer:` link. The workflow uses lines 2 and 3 for the Issue and Solution columns.
+- Comment title (the short heading shown above the comment and in the review overview's issue list):
+  a short action of at most 45 characters, followed by ` (Plugin Quality Advisor)`, e.g.
+  `Release the COM interface instead of deleting it (Plugin Quality Advisor)`. Keep the action short
+  so the suffix is not cut off in the overview. Non-PQA comment titles must not use this suffix.
+- Report each PQA finding once: one comment per rule per line, even if several rules overlap; do not
+  repeat a finding that is already reported on the same line.
 - Do not add a PQA table to the review overview; the workflow produces it.

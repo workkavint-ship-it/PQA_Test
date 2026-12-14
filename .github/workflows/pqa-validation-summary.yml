@@ -21,7 +21,9 @@ on:
     types: [opened, reopened, synchronize, review_requested]
 
 permissions:
-  contents: read
+  # Resolving review threads through the GraphQL API needs contents: write on the GITHUB_TOKEN.
+  # No pull request code is checked out or run by this workflow.
+  contents: write
   pull-requests: write
   actions: read
 
@@ -88,6 +90,12 @@ jobs:
       - name: Post PQA Validation comment
         if: steps.wait.outputs.reviewed == 'true'
         uses: actions/github-script@v7
+        env:
+          # What to do with Copilot's PQA inline comments once they are recorded in the table:
+          #   delete   - remove them, so PQA findings appear only in the table (default)
+          #   collapse - resolve and minimize them
+          #   keep     - leave them as they are
+          PQA_INLINE_COMMENTS: 'delete'
         with:
           script: |
             const path = require('path');
@@ -95,8 +103,9 @@ jobs:
             const { owner, repo } = context.repo;
             const number = context.payload.pull_request.number;
             const headSha = context.payload.pull_request.head.sha;
+            const inlineMode = (process.env.PQA_INLINE_COMMENTS || 'delete').toLowerCase();
 
-            // Open, non-outdated Copilot review threads.
+            // Copilot review threads, with the IDs needed to remove or collapse the PQA ones afterwards.
             const threads = [];
             let cursor = null;
             do {
@@ -107,12 +116,14 @@ jobs:
                       reviewThreads(first: 100, after: $cursor) {
                         pageInfo { hasNextPage endCursor }
                         nodes {
+                          id
                           isResolved
                           isOutdated
+                          resolvedBy { login }
                           path
                           line
                           originalLine
-                          comments(first: 1) { nodes { body url author { login __typename } } }
+                          comments(first: 1) { totalCount nodes { id databaseId body url isMinimized author { login __typename } } }
                         }
                       }
                     }
@@ -130,10 +141,12 @@ jobs:
 
             // A plugin is the outermost folder that contains Module.h, read from the head commit's tree
             // through the API (fork commits are available in the base repository; nothing is checked out).
+            // Interface definition folders (e.g. interfaces/) also have a Module.h but are not plugins.
             const { data: tree } = await github.rest.git.getTree({ owner, repo, tree_sha: headSha, recursive: 'true' });
             const moduleDirs = new Set(tree.tree
               .filter((e) => e.type === 'blob' && path.posix.basename(e.path) === 'Module.h')
-              .map((e) => path.posix.dirname(e.path)));
+              .map((e) => path.posix.dirname(e.path))
+              .filter((d) => !/(^|\/)interfaces$/i.test(d)));
             if (tree.truncated) core.warning('Repository tree is truncated; some plugin folders may not be detected.');
             const pluginRoot = (file) => {
               let root = null;
@@ -149,27 +162,55 @@ jobs:
             const findings = [];
             for (const t of threads) {
               const c = t.comments.nodes[0];
-              if (!c || t.isResolved || t.isOutdated) continue;
+              if (!c || t.isOutdated) continue;
+              // Threads this workflow collapsed itself still count; threads resolved by a person do not.
+              const resolvedByWorkflow = t.isResolved && t.resolvedBy && /^github-actions(\[bot\])?$/.test(t.resolvedBy.login);
+              if (t.isResolved && !resolvedByWorkflow) continue;
               // Only the Copilot code review bot (exact login, never a user account such as "copilot-fan").
               const author = c.author || {};
               if (author.__typename === 'User' || !/^(copilot-pull-request-reviewer|Copilot)(\[bot\])?$/.test(author.login || '')) continue;
               const m = header.exec(c.body || '');
               if (!m) continue;
               const severity = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
-              const issue = (c.body.split('\n').slice(1).map((l) => l.trim())
-                .find((l) => l && !/^refer/i.test(l)) || '').slice(0, 160);
+              // Issue = first description line; Solution = a "Fix:" line if present, otherwise the part
+              // after the first "; " in the description (Copilot usually writes "problem; fix").
+              const lines = c.body.split('\n').slice(1).map((l) => l.trim()).filter((l) => l && !/^refer/i.test(l));
+              const fixRe = /^\**\s*(fix|solution)\s*:?\s*\**\s*:?\s*/i;
+              const fixLine = lines.find((l) => fixRe.test(l));
+              const desc = lines.find((l) => !fixRe.test(l)) || '';
+              let issue = desc;
+              let solution = fixLine ? fixLine.replace(fixRe, '') : '';
+              if (!solution) {
+                const i = desc.indexOf('; ');
+                if (i > 0) { issue = desc.slice(0, i); solution = desc.slice(i + 2); }
+              }
+              const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
+              const line = t.line || t.originalLine;
               findings.push({
-                severity, rule: m[2], name: m[3], path: t.path,
-                line: t.line || t.originalLine, url: c.url, issue,
+                severity, rule: m[2], name: m[3], path: t.path, line,
+                // Link to the code itself, so the table stays valid after inline comments are removed.
+                url: `https://github.com/${owner}/${repo}/blob/${headSha}/${t.path}#L${line}`,
+                issue: clip(issue, 220), solution: clip(solution, 220) || '—',
                 plugin: pluginRoot(t.path) || '(outside plugin folders)',
+                threadId: t.id, threadResolved: t.isResolved, commentId: c.id, commentDbId: c.databaseId,
+                commentMinimized: c.isMinimized, hasReplies: t.comments.totalCount > 1,
               });
             }
-            findings.sort((a, b) => order[a.severity] - order[b.severity] || a.path.localeCompare(b.path) || a.line - b.line);
+
+            // Each finding once: Copilot can raise the same rule on the same line again on a re-review.
+            const unique = new Map();
+            const duplicates = [];
+            for (const f of findings) {
+              const key = `${f.rule}|${f.path}|${f.line}`;
+              if (unique.has(key)) duplicates.push(f); else unique.set(key, f);
+            }
+            const table = [...unique.values()];
+            table.sort((a, b) => order[a.severity] - order[b.severity] || a.path.localeCompare(b.path) || a.line - b.line);
 
             // Plugins touched by this pull request, so clean plugins are listed as passing.
             const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: number, per_page: 100 });
             const plugins = new Set(files.filter((f) => f.status !== 'removed').map((f) => pluginRoot(f.filename)).filter(Boolean));
-            findings.forEach((f) => plugins.add(f.plugin));
+            table.forEach((f) => plugins.add(f.plugin));
 
             let body = `${marker}\n## 🧪 PQA Validation – Thunder PluginQualityAdvisor\n\n`;
             if (plugins.size === 0) {
@@ -177,27 +218,77 @@ jobs:
             } else {
               body += '| Plugin | Result | Violations | Warnings | Suggestions |\n|---|---|---|---|---|\n';
               for (const p of [...plugins].sort()) {
-                const n = (s) => findings.filter((f) => f.plugin === p && f.severity === s).length;
+                const n = (s) => table.filter((f) => f.plugin === p && f.severity === s).length;
                 const v = n('Violation'), w = n('Warning'), s = n('Suggestion');
                 const result = v ? '❌ Fail' : (w || s) ? '⚠️ Warnings only' : '✅ Pass';
                 body += `| \`${cell(p)}\` | ${result} | ${v} | ${w} | ${s} |\n`;
               }
-              if (findings.length) {
-                body += '\n| Severity | Rule | Location | Issue |\n|---|---|---|---|\n';
-                for (const f of findings) {
-                  body += `| ${f.severity} | ${f.rule} – ${cell(f.name)} | [\`${cell(f.path)}:${f.line}\`](${f.url}) | ${cell(f.issue)} |\n`;
-                }
+              if (table.length) {
+                body += '\n| # | Severity | Rule | Location | Issue | Solution |\n|---|---|---|---|---|---|\n';
+                table.forEach((f, i) => {
+                  body += `| ${i + 1} | ${f.severity} | ${f.rule} – ${cell(f.name)} | [\`${cell(f.path)}:${f.line}\`](${f.url}) | ${cell(f.issue)} | ${cell(f.solution)} |\n`;
+                });
               }
             }
-            body += `\n<sub>Collected from open Copilot code review comments tagged \`PQA\` for commit ${headSha.slice(0, 7)}. `
-                  + `Rules: [rdkcentral/ThunderTools PluginQualityAdvisor](https://github.com/rdkcentral/ThunderTools/tree/master/PluginQualityAdvisor).</sub>\n`;
+            const footer = (note) => `\n<sub>PQA findings from Copilot code review for commit ${headSha.slice(0, 7)}${note}. `
+              + `Rules: [rdkcentral/ThunderTools PluginQualityAdvisor](https://github.com/rdkcentral/ThunderTools/tree/master/PluginQualityAdvisor).</sub>\n`;
 
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
             const existing = comments.find((c) => c.user && c.user.type === 'Bot'
               && c.user.login === 'github-actions[bot]' && c.body && c.body.includes(marker));
-            if (existing) {
-              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
-            } else {
-              await github.rest.issues.createComment({ owner, repo, issue_number: number, body });
+
+            // After inline comments are deleted, a re-run for the same commit finds nothing to read; keep the
+            // existing table instead of replacing it with an empty "Pass".
+            if (!findings.length && existing && existing.body.includes(`commit ${headSha.slice(0, 7)}`) && existing.body.includes('| Severity |')) {
+              core.info('No PQA inline comments left for this commit; keeping the existing table.');
+              return;
             }
-            core.info(`PQA findings: ${findings.length}; plugins: ${[...plugins].join(', ') || 'none'}`);
+
+            // 1. Record the findings in the table first, so nothing is lost if removing comments fails.
+            let commentId;
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: body + footer('') });
+              commentId = existing.id;
+            } else {
+              const { data } = await github.rest.issues.createComment({ owner, repo, issue_number: number, body: body + footer('') });
+              commentId = data.id;
+            }
+            core.info(`PQA findings: ${table.length} unique (${duplicates.length} duplicate(s) merged); plugins: ${[...plugins].join(', ') || 'none'}`);
+
+            // 2. Remove (or collapse) the PQA inline comments so findings appear only in the table.
+            //    Threads with replies from people are kept, so no discussion is lost.
+            let handled = 0;
+            let skipped = 0;
+            let failure = '';
+            if (inlineMode === 'delete' || inlineMode === 'collapse') {
+              for (const f of findings) {
+                if (f.hasReplies) { skipped++; continue; }
+                try {
+                  if (inlineMode === 'delete') {
+                    await github.rest.pulls.deleteReviewComment({ owner, repo, comment_id: f.commentDbId });
+                  } else {
+                    if (!f.threadResolved) {
+                      await github.graphql('mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { id } } }', { id: f.threadId });
+                    }
+                    if (!f.commentMinimized) {
+                      await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: f.commentId });
+                    }
+                  }
+                  handled++;
+                } catch (e) {
+                  failure = e.message;
+                  core.warning(`Could not ${inlineMode} PQA inline comments: ${e.message}`);
+                  break;   // the same permission error would repeat for every comment
+                }
+              }
+              core.info(`${inlineMode === 'delete' ? 'Deleted' : 'Collapsed'} ${handled} PQA inline comment(s); kept ${skipped} with replies.`);
+            }
+
+            // 3. Say in the table what happened to the inline comments.
+            if (handled) {
+              const note = inlineMode === 'delete'
+                ? '; the PQA inline comments were removed after being recorded here'
+                : '; the PQA inline comments are collapsed (expand "Show resolved" in Files changed to see them)';
+              await github.rest.issues.updateComment({ owner, repo, comment_id: commentId, body: body + footer(note) });
+            }
+            if (failure) core.info(`PQA inline comments left as they are: ${failure}`);

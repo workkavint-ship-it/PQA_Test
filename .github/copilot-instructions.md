@@ -9,8 +9,12 @@ use them only if the upstream files cannot be loaded. The upstream rule text win
 
 ## How to review
 
-- A plugin is the folder that contains `Module.h`. Understand the whole plugin first (ownership,
-  lifecycle, threading), then judge each changed line in that context. Do not flag code by pattern alone.
+- A plugin is the outermost folder that contains `Module.h`. Interface definition folders such as
+  `interfaces/` also have a `Module.h` but are not plugins; do not apply the plugin rules to them.
+- Detect the Thunder version from the namespace (`WPEFramework` = pre-Thunder 5.0, `Thunder` = 5.0+)
+  and apply the version-dependent rules (for example rule_34 `startmode`/`autostart`) accordingly.
+- Understand the whole plugin first (ownership, lifecycle, threading), then judge each changed line in
+  that context. Do not flag code by pattern alone.
 - Comment only on problems introduced or touched by this pull request.
 - Skip a rule when its precondition does not hold (for example, out-of-process rules for an
   in-process plugin, or JSON-RPC rules for a plugin with no JSON-RPC handlers).
@@ -18,10 +22,11 @@ use them only if the upstream files cannot be loaded. The upstream rule text win
 
 ## How to write each comment
 
-Start every PQA comment with `PQA`, the severity and the rule ID, then explain the problem and the fix:
+Start every PQA comment with `PQA`, the severity and the rule ID, then the problem, the fix and the link:
 
     **PQA [Violation] rule_17 – IShell AddRef in Initialize**
-    `_service` is stored without `AddRef()`. Call `_service->AddRef()` after assigning it.
+    `_service` is stored without `AddRef()`, so it can be released while still in use.
+    **Fix:** Call `_service->AddRef()` right after `_service = service;` and release it in `Deinitialize()`.
     Refer: https://github.com/rdkcentral/ThunderTools/blob/5ca4de60fdd49d1ba7bd5907f99fb614cafca1be/PluginQualityAdvisor/rules/thunder-plugin-rules.yaml
 
 Severity meaning:
@@ -33,9 +38,14 @@ Severity meaning:
 Use the severity defined for each rule. Always include the rule ID and a link to the rule so the
 author can find it. Keep general (non-PQA) review comments separate and without the `PQA` prefix.
 
+Give every PQA comment a title of at most 45 characters followed by ` (Plugin Quality Advisor)`, for
+example `Add AddRef for the stored IShell (Plugin Quality Advisor)`, so PQA findings are recognizable in
+the review overview's issue list. Non-PQA comment titles must not use this suffix. Report each PQA
+finding only once per rule and line.
+
 ## PQA Validation summary
 
 A workflow (`.github/workflows/pqa-validation-summary.yml`) posts a separate "PQA Validation" comment
 built from the inline comments that start with `**PQA [Severity] rule_NN – <name>**`. Keep that exact
-first line and put a one-sentence description on the second line. Do not add a PQA table to the
-review overview.
+first line, put a one-sentence problem description on the second line and `**Fix:** <solution>` on
+the third line. Do not add a PQA table to the review overview.
