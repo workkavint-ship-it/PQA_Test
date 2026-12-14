@@ -15,6 +15,7 @@ name: PQA Validation Summary
 # workflow from the base branch. The pull request's code is never checked out or executed: plugin
 # folders are found through the GitHub API.
 
+
 on:
   pull_request:
     types: [opened, reopened, synchronize, review_requested]
@@ -102,7 +103,8 @@ jobs:
         uses: actions/github-script@v7
         env:
           # What to do with Copilot's PQA inline comments once they are recorded in the table:
-          #   delete   - remove them, so PQA findings appear only in the table (default)
+          #   delete   - remove them, so PQA findings appear only in the table (default); a comment GitHub
+          #              will not let the workflow delete (Copilot's own comments) is collapsed instead
           #   collapse - resolve and minimize them
           #   keep     - leave them as they are
           PQA_INLINE_COMMENTS: 'delete'
@@ -314,37 +316,54 @@ jobs:
             // 2. Remove (or collapse) the PQA inline comments so findings appear only in the table.
             //    Threads with replies from people are kept, so no discussion is lost.
             let handled = 0;
+            let deleted = 0;
+            let collapsed = 0;
             let skipped = 0;
             let failure = '';
             if (inlineMode === 'delete' || inlineMode === 'collapse') {
+              const collapse = async (f) => {
+                if (!f.threadResolved) {
+                  await github.graphql('mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { id } } }', { id: f.threadId });
+                }
+                if (!f.commentMinimized) {
+                  await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: f.commentId });
+                }
+              };
+              // GitHub refuses to let the workflow token delete Copilot's review comments ("cannot be deleted").
+              // When a delete fails, collapse that comment instead, and collapse the rest without trying to delete.
+              let deleteBlocked = inlineMode !== 'delete';
               for (const f of findings) {
                 if (f.hasReplies) { skipped++; continue; }
                 try {
-                  if (inlineMode === 'delete') {
-                    await github.rest.pulls.deleteReviewComment({ owner, repo, comment_id: f.commentDbId });
-                  } else {
-                    if (!f.threadResolved) {
-                      await github.graphql('mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { id } } }', { id: f.threadId });
-                    }
-                    if (!f.commentMinimized) {
-                      await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: f.commentId });
+                  if (!deleteBlocked) {
+                    try {
+                      await github.rest.pulls.deleteReviewComment({ owner, repo, comment_id: f.commentDbId });
+                      deleted++;
+                      continue;
+                    } catch (e) {
+                      deleteBlocked = true;
+                      core.info(`Deleting PQA inline comments failed (${e.message}); collapsing them instead.`);
                     }
                   }
-                  handled++;
+                  await collapse(f);
+                  collapsed++;
                 } catch (e) {
                   failure = e.message;
-                  core.warning(`Could not ${inlineMode} PQA inline comments: ${e.message}`);
+                  core.warning(`Could not collapse PQA inline comments: ${e.message}`);
                   break;   // the same permission error would repeat for every comment
                 }
               }
-              core.info(`${inlineMode === 'delete' ? 'Deleted' : 'Collapsed'} ${handled} PQA inline comment(s); kept ${skipped} with replies.`);
+              handled = deleted + collapsed;
+              core.info(`Deleted ${deleted} and collapsed ${collapsed} PQA inline comment(s); kept ${skipped} with replies.`);
             }
 
             // 3. Say in the table what happened to the inline comments.
             if (handled) {
-              const note = inlineMode === 'delete'
+              const note = collapsed === 0
                 ? '; the PQA inline comments were removed after being recorded here'
-                : '; the PQA inline comments are collapsed (expand "Show resolved" in Files changed to see them)';
+                : deleted === 0
+                  ? '; the PQA inline comments are collapsed (expand "Show resolved" in Files changed to see them)'
+                  : '; the PQA inline comments were removed or, where GitHub does not allow that, collapsed (expand "Show resolved" in Files changed to see them)';
               await github.rest.issues.updateComment({ owner, repo, comment_id: commentId, body: body + footer(note) });
             }
             if (failure) core.info(`PQA inline comments left as they are: ${failure}`);
