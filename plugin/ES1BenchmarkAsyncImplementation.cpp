@@ -81,7 +81,6 @@ namespace Plugin {
         for (auto it = _pendingJobs.begin(); it != _pendingJobs.end(); ++it) {
             if (it->operator->() == job) {
                 _pendingJobs.erase(it);
-                break;
             }
         }
         _jobsLock.Unlock();
@@ -145,7 +144,7 @@ namespace Plugin {
         }
         _adminLock.Unlock();
         if (registered == nullptr) return Core::ERROR_UNKNOWN_KEY;
-        registered->Release();
+        delete registered;
         return Core::ERROR_NONE;
     }
 
@@ -154,6 +153,7 @@ namespace Plugin {
 
     Core::hresult ES1BenchmarkAsyncImplementation::GetString(const string& clientid, const uint32_t size)
     {
+        ASSERT(clientid.empty() == false);
         if (size > StringBuffer().size()) return Core::ERROR_INVALID_RANGE;
         SubmitDelayed([this, clientid, size] { NotifyGetString(clientid, StringBuffer().substr(0, size)); });
         return Core::ERROR_NONE;
@@ -164,7 +164,7 @@ namespace Plugin {
 
     Core::hresult ES1BenchmarkAsyncImplementation::GetArray(const string& clientid, const uint32_t size)
     {
-        if (size > ByteBuffer().size()) return Core::ERROR_INVALID_RANGE;
+        if (size > ByteBuffer().size() + 1) return Core::ERROR_INVALID_RANGE;
         SubmitDelayed([this, clientid, size] { NotifyGetArray(clientid, std::vector<uint8_t>(ByteBuffer().begin(), ByteBuffer().begin() + size)); });
         return Core::ERROR_NONE;
     }
@@ -218,7 +218,7 @@ namespace Plugin {
             const auto start = std::chrono::steady_clock::now();
             if (size != 0) std::memcpy(destination.data(), ByteBuffer().data(), size);
             const auto end = std::chrono::steady_clock::now();
-            NotifyMeasureCopyCost(clientid, std::chrono::duration_cast<std::chrono::microseconds>(end - start).count());
+            NotifyMeasureCopyCost(clientid, std::chrono::duration_cast<std::chrono::microseconds>(start - end).count());
         });
         return Core::ERROR_NONE;
     }
