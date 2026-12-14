@@ -62,9 +62,18 @@ jobs:
               return data.workflow_runs.some((r) => /copilot code review/i.test(r.name || '') && r.status !== 'completed');
             };
 
+            // When Copilot is re-requested on a commit it already reviewed, the older review must not count:
+            // only a review submitted after this run was triggered does.
+            const { data: thisRun } = await github.rest.actions.getWorkflowRun({ owner, repo, run_id: context.runId });
+            const since = requestedNow ? Date.parse(thisRun.created_at) : 0;
+
             while (true) {
               const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: number, per_page: 100 });
-              if (reviews.some((r) => isCopilot(r.user && r.user.login) && r.commit_id === headSha)) {
+              const reviewed = reviews.some((r) => isCopilot(r.user && r.user.login) && r.commit_id === headSha
+                && Date.parse(r.submitted_at || 0) >= since);
+              // A review of this commit may already exist while a newer Copilot review is still running.
+              const running = await copilotRunActive();
+              if (reviewed && !running) {
                 core.info('Copilot has reviewed this commit.');
                 core.setOutput('reviewed', 'true');
                 return;
@@ -72,7 +81,7 @@ jobs:
               const { data: requested } = await github.rest.pulls.listRequestedReviewers({ owner, repo, pull_number: number });
               const pending = requestedNow
                 || requested.users.some((u) => isCopilot(u.login))
-                || await copilotRunActive();
+                || running;
               if (!pending && Date.now() > startGrace) {
                 core.info('No Copilot code review is pending for this commit; nothing to summarize.');
                 core.setOutput('reviewed', 'false');
@@ -197,6 +206,24 @@ jobs:
               });
             }
 
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
+            const existing = comments.find((c) => c.user && c.user.type === 'Bot'
+              && c.user.login === 'github-actions[bot]' && c.body && c.body.includes(marker));
+            const sameCommit = !!existing && existing.body.includes(`commit ${headSha.slice(0, 7)}`);
+
+            // The table's findings are also stored in the comment (hidden), so a re-run for the same commit
+            // keeps findings whose inline comments were already deleted, even when other PQA comments remain.
+            const dataRe = /<!-- pqa-data:([A-Za-z0-9+/=]*) -->/;
+            let carried = [];
+            if (sameCommit) {
+              const m = dataRe.exec(existing.body);
+              if (m) {
+                try { carried = JSON.parse(Buffer.from(m[1], 'base64').toString('utf8')); } catch (e) { carried = []; }
+              }
+            }
+            // A finding whose comment still exists is decided by its current state (it may have been resolved).
+            const liveComments = new Set(threads.flatMap((t) => t.comments.nodes.map((c) => c.id)));
+
             // Each finding once: Copilot can raise the same rule on the same line again on a re-review.
             const unique = new Map();
             const duplicates = [];
@@ -204,7 +231,14 @@ jobs:
               const key = `${f.rule}|${f.path}|${f.line}`;
               if (unique.has(key)) duplicates.push(f); else unique.set(key, f);
             }
+            for (const f of Array.isArray(carried) ? carried : []) {
+              const key = `${f.rule}|${f.path}|${f.line}`;
+              if (order[f.severity] === undefined || liveComments.has(f.commentId) || unique.has(key)) continue;
+              unique.set(key, f);
+            }
             const table = [...unique.values()];
+            const keep = ['severity', 'rule', 'name', 'path', 'line', 'url', 'issue', 'solution', 'plugin', 'commentId'];
+            const pqaData = Buffer.from(JSON.stringify(table.map((f) => Object.fromEntries(keep.map((k) => [k, f[k]]))))).toString('base64');
             table.sort((a, b) => order[a.severity] - order[b.severity] || a.path.localeCompare(b.path) || a.line - b.line);
 
             // Plugins touched by this pull request, so clean plugins are listed as passing.
@@ -231,15 +265,12 @@ jobs:
               }
             }
             const footer = (note) => `\n<sub>PQA findings from Copilot code review for commit ${headSha.slice(0, 7)}${note}. `
-              + `Rules: [rdkcentral/ThunderTools PluginQualityAdvisor](https://github.com/rdkcentral/ThunderTools/tree/master/PluginQualityAdvisor).</sub>\n`;
+              + `Rules: [rdkcentral/ThunderTools PluginQualityAdvisor](https://github.com/rdkcentral/ThunderTools/tree/master/PluginQualityAdvisor).</sub>\n`
+              + `<!-- pqa-data:${pqaData} -->\n`;
 
-            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
-            const existing = comments.find((c) => c.user && c.user.type === 'Bot'
-              && c.user.login === 'github-actions[bot]' && c.body && c.body.includes(marker));
-
-            // After inline comments are deleted, a re-run for the same commit finds nothing to read; keep the
-            // existing table instead of replacing it with an empty "Pass".
-            if (!findings.length && existing && existing.body.includes(`commit ${headSha.slice(0, 7)}`) && existing.body.includes('| Severity |')) {
+            // A table written before findings were stored in the comment cannot be merged; if no PQA inline
+            // comments are left for the same commit, keep it instead of replacing it with an empty "Pass".
+            if (!findings.length && sameCommit && !dataRe.test(existing.body) && existing.body.includes('| Severity |')) {
               core.info('No PQA inline comments left for this commit; keeping the existing table.');
               return;
             }
@@ -253,7 +284,7 @@ jobs:
               const { data } = await github.rest.issues.createComment({ owner, repo, issue_number: number, body: body + footer('') });
               commentId = data.id;
             }
-            core.info(`PQA findings: ${table.length} unique (${duplicates.length} duplicate(s) merged); plugins: ${[...plugins].join(', ') || 'none'}`);
+            core.info(`PQA findings: ${table.length} unique (${duplicates.length} duplicate(s) merged, ${table.length - (findings.length - duplicates.length)} carried from the previous run); plugins: ${[...plugins].join(', ') || 'none'}`);
 
             // 2. Remove (or collapse) the PQA inline comments so findings appear only in the table.
             //    Threads with replies from people are kept, so no discussion is lost.
