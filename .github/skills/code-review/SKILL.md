@@ -61,14 +61,10 @@ A separate "PQA Validation" comment is generated automatically by the
 - Line 3: `**Fix:**` followed by a one-sentence solution. Use the rule's `fix_template` when it has one,
   otherwise derive it from the rule's `review_question` and the code.
 - Then the `Refer:` link. The workflow uses lines 2 and 3 for the Issue and Solution columns.
-- `<title>` is a short action of at most 45 characters, e.g. `Release the COM interface`. Every PQA
-  finding has ONE title, always followed by ` (Plugin Quality Advisor)`, and it is used unchanged in
-  both places: the first line of the inline comment, and the review overview's issue list (the list
-  of open issues with their severity). Do not reword PQA titles in the overview; copy them exactly,
-  suffix included, e.g. `Release the COM interface (Plugin Quality Advisor)`.
-- Non-PQA (general) comments must not use the suffix, in either place.
-- Before submitting, check every entry in the overview's issue list: each PQA finding ends with
-  ` (Plugin Quality Advisor)`, each general finding does not.
+- `<title>` is a short action of at most 45 characters, e.g. `Release the COM interface`, always
+  followed by ` (Plugin Quality Advisor)`. Put nothing else on the first line: the problem goes on
+  line 2 and `**Fix:**` on line 3.
+- Non-PQA (general) comments must not use the `PQA` prefix or the suffix.
 - Report each PQA finding once: one comment per rule per line, even if several rules overlap; do not
   repeat a finding that is already reported on the same line.
 - Do not add a PQA table to the review overview; the workflow produces it.

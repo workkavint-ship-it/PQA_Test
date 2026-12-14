@@ -107,7 +107,7 @@ jobs:
           #              will not let the workflow delete (Copilot's own comments) is collapsed instead
           #   collapse - resolve and minimize them
           #   keep     - leave them as they are
-          PQA_INLINE_COMMENTS: 'delete'
+          PQA_INLINE_COMMENTS: 'keep'
         with:
           script: |
             const path = require('path');
@@ -204,7 +204,11 @@ jobs:
               const severity = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
               // Issue = first description line; Solution = a "Fix:" line if present, otherwise the part
               // after the first "; " in the description (Copilot usually writes "problem; fix").
-              const lines = c.body.split('\n').slice(1).map((l) => l.trim()).filter((l) => l && !/^refer/i.test(l));
+              // Read everything after the bold title, which Copilot sometimes follows with the description
+              // on the same line, and split a "Fix:" that is written in the middle of a line onto its own line.
+              const lines = c.body.slice(m.index + m[0].length)
+                .replace(/\s+(\**\s*(?:fix|solution)\s*:\s*\**)/gi, '\n$1')
+                .split('\n').map((l) => l.trim()).filter((l) => l && !/^refer/i.test(l));
               const fixRe = /^\**\s*(fix|solution)\s*:?\s*\**\s*:?\s*/i;
               const fixLine = lines.find((l) => fixRe.test(l));
               const desc = lines.find((l) => !fixRe.test(l)) || '';
@@ -217,7 +221,7 @@ jobs:
               const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
               const line = t.line || t.originalLine;
               findings.push({
-                severity, rule: m[2], name: m[3].replace(/\s*\(Plugin Quality Advisor\)\s*$/i, ''), path: t.path, line,
+                severity, rule: m[2], name: m[3].replace(/\s*\(Plugin Quality Advisor\)\s*$/i, '') + ' (Plugin Quality Advisor)', path: t.path, line,
                 // Link to the code itself, so the table stays valid after inline comments are removed.
                 url: `https://github.com/${owner}/${repo}/blob/${headSha}/${t.path}#L${line}`,
                 issue: clip(issue, 220), solution: clip(solution, 220) || '—',

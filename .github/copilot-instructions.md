@@ -41,21 +41,15 @@ author can find it. Keep general (non-PQA) review comments separate and without 
 
 Report each PQA finding only once per rule and line.
 
-## Required: the `(Plugin Quality Advisor)` suffix on every PQA title
+## Required: the `(Plugin Quality Advisor)` suffix on every PQA comment
 
-Every PQA finding has ONE title: a short action of at most 45 characters followed by
-` (Plugin Quality Advisor)`, for example `AddRef the stored IShell (Plugin Quality Advisor)`.
-Use that same title, with the suffix, in BOTH places:
+The first line of every PQA inline comment is the severity, the rule ID and a short title of at most
+45 characters, ending with ` (Plugin Quality Advisor)`, all in bold and on its own line:
 
-1. The first line of the inline comment, after the rule ID:
-   `**PQA [Violation] rule_17 – AddRef the stored IShell (Plugin Quality Advisor)**`
-2. The issue list in the review overview (the list of open issues with their severity). Do not
-   reword PQA titles there; copy the title exactly, including ` (Plugin Quality Advisor)`:
-   `AddRef the stored IShell (Plugin Quality Advisor)`
+    **PQA [Violation] rule_17 – AddRef the stored IShell (Plugin Quality Advisor)**
 
-Non-PQA (general) comments must NOT use the suffix, in either place. Before submitting the review,
-check every entry in the overview's issue list: each PQA finding must end with
-` (Plugin Quality Advisor)` and each general finding must not.
+Put nothing else on that line: the problem goes on the next line and `**Fix:**` on the line after.
+Non-PQA (general) comments must NOT use the `PQA` prefix or the suffix.
 
 ## PQA Validation summary
 
