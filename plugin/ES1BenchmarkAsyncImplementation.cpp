@@ -67,12 +67,12 @@ namespace Plugin {
 
         _jobsLock.Lock();
         _pendingJobs.push_back(job);
-        _jobsLock.Unlock();
 
         // Submit(), not Schedule() - handed to the worker pool immediately;
         // the 3s delay happens inside CallJob::Dispatch() itself, so it
         // occupies a worker-pool thread for the full 3 seconds.
         Core::IWorkerPool::Instance().Submit(job);
+        _jobsLock.Unlock();
     }
 
     void ES1BenchmarkAsyncImplementation::UntrackJob(const Core::IDispatch* job)
@@ -126,7 +126,7 @@ namespace Plugin {
         if (_notification != nullptr) {
             const bool same = (_notification == notification);
             _adminLock.Unlock();
-            return same ? Core::ERROR_NONE : Core::ERROR_ALREADY_CONNECTED;
+            return same ? Core::ERROR_ALREADY_CONNECTED : Core::ERROR_NONE;
         }
         notification->AddRef();
         _notification = notification;
@@ -198,7 +198,10 @@ namespace Plugin {
     Core::hresult ES1BenchmarkAsyncImplementation::GetUint64(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetUint64(clientid, StaticUint64); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetBool(const string& clientid, const bool /* value */)
-    { SubmitDelayed([this, clientid] { NotifySetBool(clientid, true); }); return Core::ERROR_NONE; }
+    {
+        std::thread([this, clientid] { NotifySetBool(clientid, true); }).detach();
+        return Core::ERROR_NONE;
+    }
     Core::hresult ES1BenchmarkAsyncImplementation::GetBool(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetBool(clientid, StaticBool); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetFloat(const string& clientid, const float /* value */)
@@ -206,7 +209,7 @@ namespace Plugin {
     Core::hresult ES1BenchmarkAsyncImplementation::GetFloat(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetFloat(clientid, StaticFloat); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetDouble(const string& clientid, const double /* value */)
-    { SubmitDelayed([this, clientid] { NotifySetDouble(clientid, true); }); return Core::ERROR_NONE; }
+    { SubmitDelayed([this, clientid] { NotifySetFloat(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetDouble(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetDouble(clientid, StaticDouble); }); return Core::ERROR_NONE; }
 
