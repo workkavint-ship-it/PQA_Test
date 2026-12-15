@@ -1,7 +1,8 @@
 name: PQA Validation Summary
 
 # Posts a separate "PQA Validation" comment on the pull request after Copilot code review finishes.
-# Copilot code review applies the Thunder PluginQualityAdvisor rules (.github/skills/code-review) and
+# Copilot code review applies the Thunder PluginQualityAdvisor rules (review steps in rdkcentral/ThunderTools,
+# PluginQualityAdvisor/skills/code-review/SKILL.md) and
 # leaves inline comments that start with "PQA [Severity] rule_NN"; this workflow collects the open ones
 # and summarizes them. Copilot's other (general) review comments are listed in a separate section of the
 # same comment and stay inline. It calls no AI model and needs no secrets.
