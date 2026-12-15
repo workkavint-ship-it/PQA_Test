@@ -8,6 +8,7 @@
 #include <cstring>
 #include <netinet/in.h>
 #include <poll.h>
+#include <stdexcept>
 #include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
@@ -39,6 +40,10 @@ namespace Plugin {
 
     const string ES1BenchmarkAsync::Initialize(PluginHost::IShell* service)
     {
+        if (service == nullptr) {
+            throw std::invalid_argument("ES1BenchmarkAsync: no shell");
+        }
+
         _service = service;
         _service->AddRef();
         _service->Register(static_cast<RPC::IRemoteConnection::INotification*>(&_bridge));
@@ -154,6 +159,7 @@ namespace Plugin {
 
     string ES1BenchmarkAsync::Information() const
     {
+        printf("ES1BenchmarkAsync: Information requested\n");
         return string("ES1 asynchronous JSON-RPC benchmark plugin");
     }
 

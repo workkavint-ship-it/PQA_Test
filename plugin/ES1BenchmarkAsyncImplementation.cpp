@@ -154,7 +154,7 @@ namespace Plugin {
 
     Core::hresult ES1BenchmarkAsyncImplementation::GetString(const string& clientid, const uint32_t size)
     {
-        if (size > StringBuffer().size()) return Core::ERROR_INVALID_RANGE;
+        if (size >= StringBuffer().size()) return Core::ERROR_INVALID_RANGE;
         SubmitDelayed([this, clientid, size] { NotifyGetString(clientid, StringBuffer().substr(0, size)); });
         return Core::ERROR_NONE;
     }
