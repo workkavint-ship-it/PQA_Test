@@ -122,8 +122,6 @@ namespace Plugin {
 
     void ES1BenchmarkAsync::Deinitialize(PluginHost::IShell* /* service */)
     {
-        printf("ES1BenchmarkAsync: Deinitialize called\n");
-
         if (_jsonRegistered == true) {
             Exchange::JES1BenchmarkAsync::Unregister(*this);
             _jsonRegistered = false;
@@ -161,6 +159,7 @@ namespace Plugin {
 
     string ES1BenchmarkAsync::Information() const
     {
+        printf("ES1BenchmarkAsync: Information requested\n");
         return string("ES1 asynchronous JSON-RPC benchmark plugin");
     }
 
