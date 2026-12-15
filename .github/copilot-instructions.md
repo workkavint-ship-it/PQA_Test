@@ -1,36 +1,21 @@
 # Thunder plugin review guidelines
 
-This repository contains Thunder (WPEFramework) plugins. When reviewing a pull request that changes
-plugin code, use the `code-review` agent skill (`.github/skills/code-review/SKILL.md`). It loads the
-official PluginQualityAdvisor prompt and rules from
-[rdkcentral/ThunderTools](https://github.com/rdkcentral/ThunderTools/tree/master/PluginQualityAdvisor)
-(branch `master`). Those files are the only source of the PQA rules: do not use rules from memory or
-from anywhere else. If they cannot be loaded, report no PQA findings and say so in the review overview.
+This repository contains Thunder (WPEFramework) plugins.
 
-## How to review
+## PQA review only with the `pqa-review` label
 
-- Follow the PluginQualityAdvisor prompt and apply each rule exactly as the rules YAML defines it,
-  including its preconditions, exceptions and severities.
-- Comment only on problems introduced or touched by this pull request.
+Before you start the review, read this pull request's labels with the GitHub MCP server (get the pull
+request; its details list the labels).
 
-## How to write each PQA comment
+- **The pull request has the `pqa-review` label:** for changes to plugin code (any file in a folder that
+  contains `Module.h`), use the `code-review` agent skill (`.github/skills/code-review/SKILL.md`) in
+  addition to the general review. It loads the PluginQualityAdvisor (PQA) prompt and rules from
+  rdkcentral/ThunderTools and defines the format of PQA comments.
+- **The pull request does not have the `pqa-review` label, or the labels cannot be read:** do only a
+  general code review. Do not use the `code-review` skill, do not load the PQA prompt or rules, and do
+  not mention PQA rules or rule IDs. Report any problem you find as a general comment.
 
-Every PQA finding is its own inline comment, in this format:
+## General comments
 
-    **PQA [Violation] rule_NN – <title> (Plugin Quality Advisor)**
-    <one-sentence description of the problem>
-    **Fix:** <one-sentence solution>
-    Refer: https://github.com/rdkcentral/ThunderTools/blob/master/PluginQualityAdvisor/rules/thunder-plugin-rules.yaml
-
-- Line 1 is in bold and on its own line: the severity from the rules YAML (`[Violation]`, `[Warning]` or
-  `[Suggestion]`), the rule ID, a short title of at most 45 characters, and always the suffix
-  ` (Plugin Quality Advisor)`. Put nothing else on that line.
-- Line 2 is the problem, line 3 is `**Fix:**` with the solution, then the `Refer:` link.
-- Report each PQA finding only once per rule and line.
-- Non-PQA (general) comments must NOT use the `PQA` prefix or the suffix.
-
-## PQA Validation summary
-
-A workflow (`.github/workflows/pqa-validation-summary.yml`) posts a separate "PQA Validation" comment
-built from these inline comments, using line 1 for the rule, line 2 for the Issue and line 3 for the
-Solution. Keep that format exactly. Do not add a PQA table to the review overview.
+Review comments that are not PQA findings (general comments) must not start with `PQA` and must not
+end their title with `(Plugin Quality Advisor)`.

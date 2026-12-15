@@ -10,6 +10,10 @@ name: PQA Validation Summary
 # by Copilot's review itself, so GitHub never asks for "Approve and run". It then waits for Copilot's
 # review of the current commit before summarizing.
 #
+# It runs only when the pull request has the `pqa-review` label. Without the label Copilot does only a
+# general code review (see .github/copilot-instructions.md), so there are no PQA findings to summarize.
+# After adding the label, push a commit or request a Copilot review again to get a PQA review.
+#
 # Same-repository pull requests run on `pull_request`. Pull requests from forks get a read-only token
 # there, so they run on `pull_request_target` instead, which uses the base repository's token and the
 # workflow from the base branch. The pull request's code is never checked out or executed: plugin
@@ -23,17 +27,18 @@ on:
     types: [opened, reopened, synchronize, review_requested]
 
 permissions:
-  # Resolving review threads through the GraphQL API needs contents: write on the GITHUB_TOKEN.
+  # The workflow only reads the review comments and writes its own summary comment.
   # No pull request code is checked out or run by this workflow.
-  contents: write
+  contents: read
   pull-requests: write
   actions: read
 
 jobs:
   summarize:
     if: >-
+      contains(github.event.pull_request.labels.*.name, 'pqa-review') && (
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository)
+      (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository))
     # A newer push or review request replaces the previous wait.
     concurrency:
       group: pqa-validation-${{ github.event.pull_request.number }}
@@ -101,13 +106,6 @@ jobs:
       - name: Post PQA Validation comment
         if: steps.wait.outputs.reviewed == 'true'
         uses: actions/github-script@v7
-        env:
-          # What to do with Copilot's PQA inline comments once they are recorded in the table:
-          #   delete   - remove them, so PQA findings appear only in the table (default); a comment GitHub
-          #              will not let the workflow delete (Copilot's own comments) is collapsed instead
-          #   collapse - resolve and minimize them
-          #   keep     - leave them as they are
-          PQA_INLINE_COMMENTS: 'keep'
         with:
           script: |
             const path = require('path');
@@ -115,9 +113,8 @@ jobs:
             const { owner, repo } = context.repo;
             const number = context.payload.pull_request.number;
             const headSha = context.payload.pull_request.head.sha;
-            const inlineMode = (process.env.PQA_INLINE_COMMENTS || 'delete').toLowerCase();
 
-            // Copilot review threads, with the IDs needed to remove or collapse the PQA ones afterwards.
+            // Copilot review threads. The inline comments are only read; they stay on the code as they are.
             const threads = [];
             let cursor = null;
             do {
@@ -135,7 +132,7 @@ jobs:
                           path
                           line
                           originalLine
-                          comments(first: 1) { totalCount nodes { id databaseId body url isMinimized author { login __typename } } }
+                          comments(first: 1) { nodes { id body url author { login __typename } } }
                         }
                       }
                     }
@@ -177,7 +174,7 @@ jobs:
             for (const t of threads) {
               const c = t.comments.nodes[0];
               if (!c || t.isOutdated) continue;
-              // Threads this workflow collapsed itself still count; threads resolved by a person do not.
+              // Threads collapsed by earlier versions of this workflow still count; threads resolved by a person do not.
               const resolvedByWorkflow = t.isResolved && t.resolvedBy && /^github-actions(\[bot\])?$/.test(t.resolvedBy.login);
               if (t.isResolved && !resolvedByWorkflow) continue;
               // Only the Copilot code review bot (exact login, never a user account such as "copilot-fan").
@@ -222,12 +219,11 @@ jobs:
               const line = t.line || t.originalLine;
               findings.push({
                 severity, rule: m[2], name: m[3].replace(/\s*\(Plugin Quality Advisor\)\s*$/i, '') + ' (Plugin Quality Advisor)', path: t.path, line,
-                // Link to the code itself, so the table stays valid after inline comments are removed.
+                // Link to the code itself, so the table stays valid even if an inline comment is removed.
                 url: `https://github.com/${owner}/${repo}/blob/${headSha}/${t.path}#L${line}`,
                 issue: clip(issue, 220), solution: clip(solution, 220) || '—',
                 plugin: pluginRoot(t.path) || '(outside plugin folders)',
-                threadId: t.id, threadResolved: t.isResolved, commentId: c.id, commentDbId: c.databaseId,
-                commentMinimized: c.isMinimized, hasReplies: t.comments.totalCount > 1,
+                commentId: c.id,
               });
             }
 
@@ -237,7 +233,7 @@ jobs:
             const sameCommit = !!existing && existing.body.includes(`commit ${headSha.slice(0, 7)}`);
 
             // The table's findings are also stored in the comment (hidden), so a re-run for the same commit
-            // keeps findings whose inline comments were already deleted, even when other PQA comments remain.
+            // keeps findings whose inline comments are gone, even when other PQA comments remain.
             const dataRe = /<!-- pqa-data:([A-Za-z0-9+/=]*) -->/;
             let carried = [];
             if (sameCommit) {
@@ -303,7 +299,7 @@ jobs:
               body += 'No general findings from Copilot code review.\n';
             }
 
-            const footer = (note) => `\n<sub>PQA findings from Copilot code review for commit ${headSha.slice(0, 7)}${note}. `
+            const footer = `\n<sub>PQA findings from Copilot code review for commit ${headSha.slice(0, 7)}. `
               + `Rules: [rdkcentral/ThunderTools PluginQualityAdvisor](https://github.com/rdkcentral/ThunderTools/tree/master/PluginQualityAdvisor).</sub>\n`
               + `<!-- pqa-data:${pqaData} -->\n`;
 
@@ -314,68 +310,9 @@ jobs:
               return;
             }
 
-            // 1. Record the findings in the table first, so nothing is lost if removing comments fails.
-            let commentId;
             if (existing) {
-              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: body + footer('') });
-              commentId = existing.id;
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: body + footer });
             } else {
-              const { data } = await github.rest.issues.createComment({ owner, repo, issue_number: number, body: body + footer('') });
-              commentId = data.id;
+              await github.rest.issues.createComment({ owner, repo, issue_number: number, body: body + footer });
             }
             core.info(`PQA findings: ${table.length} unique (${duplicates.length} duplicate(s) merged, ${table.length - (findings.length - duplicates.length)} carried from the previous run); plugins: ${[...plugins].join(', ') || 'none'}`);
-
-            // 2. Remove (or collapse) the PQA inline comments so findings appear only in the table.
-            //    Threads with replies from people are kept, so no discussion is lost.
-            let handled = 0;
-            let deleted = 0;
-            let collapsed = 0;
-            let skipped = 0;
-            let failure = '';
-            if (inlineMode === 'delete' || inlineMode === 'collapse') {
-              const collapse = async (f) => {
-                if (!f.threadResolved) {
-                  await github.graphql('mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { id } } }', { id: f.threadId });
-                }
-                if (!f.commentMinimized) {
-                  await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: f.commentId });
-                }
-              };
-              // GitHub refuses to let the workflow token delete Copilot's review comments ("cannot be deleted").
-              // When a delete fails, collapse that comment instead, and collapse the rest without trying to delete.
-              let deleteBlocked = inlineMode !== 'delete';
-              for (const f of findings) {
-                if (f.hasReplies) { skipped++; continue; }
-                try {
-                  if (!deleteBlocked) {
-                    try {
-                      await github.rest.pulls.deleteReviewComment({ owner, repo, comment_id: f.commentDbId });
-                      deleted++;
-                      continue;
-                    } catch (e) {
-                      deleteBlocked = true;
-                      core.info(`Deleting PQA inline comments failed (${e.message}); collapsing them instead.`);
-                    }
-                  }
-                  await collapse(f);
-                  collapsed++;
-                } catch (e) {
-                  failure = e.message;
-                  core.warning(`Could not collapse PQA inline comments: ${e.message}`);
-                  break;   // the same permission error would repeat for every comment
-                }
-              }
-              handled = deleted + collapsed;
-              core.info(`Deleted ${deleted} and collapsed ${collapsed} PQA inline comment(s); kept ${skipped} with replies.`);
-            }
-
-            // 3. Say in the table what happened to the inline comments.
-            if (handled) {
-              const note = collapsed === 0
-                ? '; the PQA inline comments were removed after being recorded here'
-                : deleted === 0
-                  ? '; the PQA inline comments are collapsed (expand "Show resolved" in Files changed to see them)'
-                  : '; the PQA inline comments were removed or, where GitHub does not allow that, collapsed (expand "Show resolved" in Files changed to see them)';
-              await github.rest.issues.updateComment({ owner, repo, comment_id: commentId, body: body + footer(note) });
-            }
-            if (failure) core.info(`PQA inline comments left as they are: ${failure}`);

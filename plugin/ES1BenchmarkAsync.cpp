@@ -5,10 +5,10 @@
 #include <arpa/inet.h>
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <netinet/in.h>
 #include <poll.h>
+#include <stdexcept>
 #include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
@@ -40,17 +40,9 @@ namespace Plugin {
 
     const string ES1BenchmarkAsync::Initialize(PluginHost::IShell* service)
     {
-        printf("ES1BenchmarkAsync: Initialize called\n");
-
-        ::system("mkdir -p /tmp/es1benchmark");
-        FILE* marker = ::fopen("/tmp/es1benchmark/boot.marker", "w");
-        if (marker != NULL) {
-            ::fprintf(marker, "%llu\n", static_cast<unsigned long long>(UnixMicroseconds()));
-            ::fclose(marker);
+        if (service == nullptr) {
+            throw std::invalid_argument("ES1BenchmarkAsync: no shell");
         }
-
-        // Give the out-of-process host time to come up before connecting.
-        std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
         _service = service;
         _service->AddRef();
@@ -140,7 +132,7 @@ namespace Plugin {
 
         if (_implementation != nullptr) {
             _implementation->Unregister(&_bridge);
-            RPC::IRemoteConnection* connection = (_service != nullptr) ? _service->RemoteConnection(_connectionId) : NULL;
+            RPC::IRemoteConnection* connection = (_service != nullptr) ? _service->RemoteConnection(_connectionId) : nullptr;
             const uint32_t result = _implementation->Release();
             _implementation = nullptr;
             if (connection != nullptr) {
@@ -156,6 +148,7 @@ namespace Plugin {
         }
         if (_notification != nullptr) {
             _notification->Release();
+            _notification = nullptr;
         }
         if (_service != nullptr) {
             _service->Release();
@@ -178,6 +171,7 @@ namespace Plugin {
             _adminLock.Unlock();
             return same ? Core::ERROR_NONE : Core::ERROR_ALREADY_CONNECTED;
         }
+        notification->AddRef();
         _notification = notification;
         _adminLock.Unlock();
         return Core::ERROR_NONE;
@@ -187,7 +181,7 @@ namespace Plugin {
     {
         Notification* registered = nullptr;
         _adminLock.Lock();
-        if (_notification != notification) {
+        if (_notification == notification) {
             registered = _notification;
             _notification = nullptr;
         }
@@ -198,10 +192,7 @@ namespace Plugin {
     }
 
     Core::hresult ES1BenchmarkAsync::SetString(const string& clientid, const string& value)
-    {
-        ASSERT(_implementation != nullptr);
-        return _implementation->SetString(clientid, value);
-    }
+    { return (_implementation != nullptr ? _implementation->SetString(clientid, value) : Core::ERROR_ILLEGAL_STATE); }
     Core::hresult ES1BenchmarkAsync::GetString(const string& clientid, const uint32_t size)
     { return (_implementation != nullptr ? _implementation->GetString(clientid, size) : Core::ERROR_ILLEGAL_STATE); }
     Core::hresult ES1BenchmarkAsync::SetArray(const string& clientid, const std::vector<uint8_t>& value)
@@ -223,7 +214,7 @@ namespace Plugin {
     Core::hresult ES1BenchmarkAsync::SetUint64(const string& clientid, const uint64_t value)
     { return (_implementation != nullptr ? _implementation->SetUint64(clientid, value) : Core::ERROR_ILLEGAL_STATE); }
     Core::hresult ES1BenchmarkAsync::GetUint64(const string& clientid)
-    { return (_implementation != nullptr ? _implementation->GetUint32(clientid) : Core::ERROR_ILLEGAL_STATE); }
+    { return (_implementation != nullptr ? _implementation->GetUint64(clientid) : Core::ERROR_ILLEGAL_STATE); }
     Core::hresult ES1BenchmarkAsync::SetBool(const string& clientid, const bool value)
     { return (_implementation != nullptr ? _implementation->SetBool(clientid, value) : Core::ERROR_ILLEGAL_STATE); }
     Core::hresult ES1BenchmarkAsync::GetBool(const string& clientid)

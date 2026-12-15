@@ -67,12 +67,12 @@ namespace Plugin {
 
         _jobsLock.Lock();
         _pendingJobs.push_back(job);
+        _jobsLock.Unlock();
 
         // Submit(), not Schedule() - handed to the worker pool immediately;
         // the 3s delay happens inside CallJob::Dispatch() itself, so it
         // occupies a worker-pool thread for the full 3 seconds.
         Core::IWorkerPool::Instance().Submit(job);
-        _jobsLock.Unlock();
     }
 
     void ES1BenchmarkAsyncImplementation::UntrackJob(const Core::IDispatch* job)
@@ -81,6 +81,7 @@ namespace Plugin {
         for (auto it = _pendingJobs.begin(); it != _pendingJobs.end(); ++it) {
             if (it->operator->() == job) {
                 _pendingJobs.erase(it);
+                break;
             }
         }
         _jobsLock.Unlock();
@@ -126,7 +127,7 @@ namespace Plugin {
         if (_notification != nullptr) {
             const bool same = (_notification == notification);
             _adminLock.Unlock();
-            return same ? Core::ERROR_ALREADY_CONNECTED : Core::ERROR_NONE;
+            return same ? Core::ERROR_NONE : Core::ERROR_ALREADY_CONNECTED;
         }
         notification->AddRef();
         _notification = notification;
@@ -144,7 +145,7 @@ namespace Plugin {
         }
         _adminLock.Unlock();
         if (registered == nullptr) return Core::ERROR_UNKNOWN_KEY;
-        delete registered;
+        registered->Release();
         return Core::ERROR_NONE;
     }
 
@@ -153,8 +154,7 @@ namespace Plugin {
 
     Core::hresult ES1BenchmarkAsyncImplementation::GetString(const string& clientid, const uint32_t size)
     {
-        ASSERT(clientid.empty() == false);
-        if (size > StringBuffer().size()) return Core::ERROR_INVALID_RANGE;
+        if (size >= StringBuffer().size()) return Core::ERROR_INVALID_RANGE;
         SubmitDelayed([this, clientid, size] { NotifyGetString(clientid, StringBuffer().substr(0, size)); });
         return Core::ERROR_NONE;
     }
@@ -164,7 +164,7 @@ namespace Plugin {
 
     Core::hresult ES1BenchmarkAsyncImplementation::GetArray(const string& clientid, const uint32_t size)
     {
-        if (size > ByteBuffer().size() + 1) return Core::ERROR_INVALID_RANGE;
+        if (size > ByteBuffer().size()) return Core::ERROR_INVALID_RANGE;
         SubmitDelayed([this, clientid, size] { NotifyGetArray(clientid, std::vector<uint8_t>(ByteBuffer().begin(), ByteBuffer().begin() + size)); });
         return Core::ERROR_NONE;
     }
@@ -198,10 +198,7 @@ namespace Plugin {
     Core::hresult ES1BenchmarkAsyncImplementation::GetUint64(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetUint64(clientid, StaticUint64); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetBool(const string& clientid, const bool /* value */)
-    {
-        std::thread([this, clientid] { NotifySetBool(clientid, true); }).detach();
-        return Core::ERROR_NONE;
-    }
+    { SubmitDelayed([this, clientid] { NotifySetBool(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetBool(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetBool(clientid, StaticBool); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetFloat(const string& clientid, const float /* value */)
@@ -209,7 +206,7 @@ namespace Plugin {
     Core::hresult ES1BenchmarkAsyncImplementation::GetFloat(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetFloat(clientid, StaticFloat); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetDouble(const string& clientid, const double /* value */)
-    { SubmitDelayed([this, clientid] { NotifySetFloat(clientid, true); }); return Core::ERROR_NONE; }
+    { SubmitDelayed([this, clientid] { NotifySetDouble(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetDouble(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetDouble(clientid, StaticDouble); }); return Core::ERROR_NONE; }
 
@@ -221,7 +218,7 @@ namespace Plugin {
             const auto start = std::chrono::steady_clock::now();
             if (size != 0) std::memcpy(destination.data(), ByteBuffer().data(), size);
             const auto end = std::chrono::steady_clock::now();
-            NotifyMeasureCopyCost(clientid, std::chrono::duration_cast<std::chrono::microseconds>(start - end).count());
+            NotifyMeasureCopyCost(clientid, std::chrono::duration_cast<std::chrono::microseconds>(end - start).count());
         });
         return Core::ERROR_NONE;
     }
