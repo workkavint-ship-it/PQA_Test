@@ -1,6 +1,7 @@
 #include "ES1BenchmarkAsyncImplementation.h"
 
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <unistd.h>
@@ -206,9 +207,13 @@ namespace Plugin {
     Core::hresult ES1BenchmarkAsyncImplementation::SetUint64(const string& clientid, const uint64_t /* value */)
     { SubmitDelayed([this, clientid] { NotifySetUint64(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetUint64(const string& clientid)
-    { SubmitDelayed([this, clientid] { NotifyGetUint64(clientid, StaticUint32); }); return Core::ERROR_NONE; }
+    { SubmitDelayed([this, clientid] { NotifyGetUint64(clientid, StaticUint64); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetBool(const string& clientid, const bool /* value */)
-    { SubmitDelayed([this, clientid] { NotifySetBool(clientid, true); }); return Core::ERROR_NONE; }
+    {
+        ::printf("ES1BenchmarkAsync: SetBool from %s\n", clientid.c_str());
+        SubmitDelayed([this, clientid] { NotifySetBool(clientid, true); });
+        return Core::ERROR_NONE;
+    }
     Core::hresult ES1BenchmarkAsyncImplementation::GetBool(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetBool(clientid, StaticBool); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetFloat(const string& clientid, const float /* value */)

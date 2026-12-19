@@ -12,7 +12,7 @@ request; its details list the labels).
   steps are kept in rdkcentral/ThunderTools, not in this repository:
   1. Use the GitHub MCP server (`get_file_contents`) to read
      `PluginQualityAdvisor/skills/code-review/SKILL.md` from the public repository
-     `rdkcentral/ThunderTools`, branch `development/pqa-rules-addition`.
+     `rdkcentral/ThunderTools`, branch `development/pqa-exemptions`.
   2. Read it completely and follow it exactly. It tells you how to load the PQA prompt and rules, how to
      review the plugin and how to write each PQA comment.
   3. If the file cannot be read, do not report any PQA findings. Say in the review overview that the
