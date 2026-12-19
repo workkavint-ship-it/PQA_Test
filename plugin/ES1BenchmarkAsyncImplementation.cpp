@@ -200,8 +200,12 @@ namespace Plugin {
         return Core::ERROR_NONE;
     }
 
-    Core::hresult ES1BenchmarkAsyncImplementation::SetUint32(const string& clientid, const uint32_t /* value */)
-    { SubmitDelayed([this, clientid] { NotifySetUint32(clientid, true); }); return Core::ERROR_NONE; }
+    Core::hresult ES1BenchmarkAsyncImplementation::SetUint32(const string& clientid, const uint32_t value)
+    {
+        ::printf("ES1BenchmarkAsync: SetUint32 %u from %s\n", value, clientid.c_str());
+        SubmitDelayed([this, clientid] { NotifySetUint32(clientid, true); });
+        return Core::ERROR_NONE;
+    }
     Core::hresult ES1BenchmarkAsyncImplementation::GetUint32(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetUint32(clientid, StaticUint32); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetUint64(const string& clientid, const uint64_t /* value */)
@@ -209,11 +213,7 @@ namespace Plugin {
     Core::hresult ES1BenchmarkAsyncImplementation::GetUint64(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetUint64(clientid, StaticUint64); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetBool(const string& clientid, const bool /* value */)
-    {
-        ::printf("ES1BenchmarkAsync: SetBool from %s\n", clientid.c_str());
-        SubmitDelayed([this, clientid] { NotifySetBool(clientid, true); });
-        return Core::ERROR_NONE;
-    }
+    { SubmitDelayed([this, clientid] { NotifySetBool(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetBool(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetBool(clientid, StaticBool); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetFloat(const string& clientid, const float /* value */)
