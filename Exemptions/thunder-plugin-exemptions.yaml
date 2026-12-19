@@ -1,0 +1,10 @@
+# Thunder PluginQualityAdvisor rule exemptions for the plugins in this repository.
+# description: filled in from the rules file, for reading only (not used to match rules).
+# scope: "global" (every plugin) or a list of plugin names or folder names. Exempted rules are still
+# checked and reported, but listed as exempted instead of failing the review.
+# Managed with ThunderTools/PluginQualityAdvisor/exempt_manager.py.
+exemptions:
+  - rule_id: "rule_82"
+    description: "No sleep() in Plugin Code (warning)"
+    scope: "global"
+    reason: "Testing exemptions: short wait in SetArray is intended"
