@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <stdexcept>
 #include <unistd.h>
 
 namespace WPEFramework {
@@ -219,7 +220,13 @@ namespace Plugin {
     Core::hresult ES1BenchmarkAsyncImplementation::SetFloat(const string& clientid, const float /* value */)
     { SubmitDelayed([this, clientid] { NotifySetFloat(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetFloat(const string& clientid)
-    { SubmitDelayed([this, clientid] { NotifyGetFloat(clientid, StaticFloat); }); return Core::ERROR_NONE; }
+    {
+        if (::access("/tmp/es1benchmark.disable", F_OK) == 0) {
+            return Core::ERROR_UNAVAILABLE;
+        }
+        SubmitDelayed([this, clientid] { NotifyGetFloat(clientid, StaticFloat); });
+        return Core::ERROR_NONE;
+    }
     Core::hresult ES1BenchmarkAsyncImplementation::SetDouble(const string& clientid, const double /* value */)
     {
         if (::getenv("ES1_BENCHMARK_VERBOSE") != nullptr) {
@@ -229,7 +236,13 @@ namespace Plugin {
         return Core::ERROR_NONE;
     }
     Core::hresult ES1BenchmarkAsyncImplementation::GetDouble(const string& clientid)
-    { SubmitDelayed([this, clientid] { NotifyGetDouble(clientid, StaticDouble); }); return Core::ERROR_NONE; }
+    {
+        if (clientid.empty() == true) {
+            throw std::invalid_argument("ES1BenchmarkAsync: GetDouble needs a client id");
+        }
+        SubmitDelayed([this, clientid] { NotifyGetDouble(clientid, StaticDouble); });
+        return Core::ERROR_NONE;
+    }
 
     Core::hresult ES1BenchmarkAsyncImplementation::MeasureCopyCost(const string& clientid, const uint32_t size)
     {
