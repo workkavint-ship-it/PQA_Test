@@ -154,7 +154,7 @@ namespace Plugin {
 
     Core::hresult ES1BenchmarkAsyncImplementation::SetString(const string& clientid, const string& /* value */)
     {
-        ::system("logger ES1BenchmarkAsync SetString");
+        TRACE_L1("ES1BenchmarkAsync: SetString");
         SubmitDelayed([this, clientid] { NotifySetString(clientid, true); });
         return Core::ERROR_NONE;
     }
