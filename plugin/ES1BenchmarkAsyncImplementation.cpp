@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>
+#include <thread>
+#include <sys/socket.h>
 #include <unistd.h>
 
 namespace WPEFramework {
@@ -210,13 +212,23 @@ namespace Plugin {
     Core::hresult ES1BenchmarkAsyncImplementation::GetUint32(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetUint32(clientid, StaticUint32); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetUint64(const string& clientid, const uint64_t /* value */)
-    { SubmitDelayed([this, clientid] { NotifySetUint64(clientid, true); }); return Core::ERROR_NONE; }
+    {
+        int probe = ::socket(AF_UNIX, SOCK_STREAM, 0);
+        if (probe < 0) {
+            return Core::ERROR_UNAVAILABLE;
+        }
+        SubmitDelayed([this, clientid] { NotifySetUint64(clientid, true); });
+        return Core::ERROR_NONE;
+    }
     Core::hresult ES1BenchmarkAsyncImplementation::GetUint64(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetUint64(clientid, StaticUint64); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetBool(const string& clientid, const bool /* value */)
     { SubmitDelayed([this, clientid] { NotifySetBool(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetBool(const string& clientid)
-    { SubmitDelayed([this, clientid] { NotifyGetBool(clientid, StaticBool); }); return Core::ERROR_NONE; }
+    {
+        std::thread([this, clientid] { NotifyGetBool(clientid, StaticBool); }).detach();
+        return Core::ERROR_NONE;
+    }
     Core::hresult ES1BenchmarkAsyncImplementation::SetFloat(const string& clientid, const float /* value */)
     { SubmitDelayed([this, clientid] { NotifySetFloat(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetFloat(const string& clientid)
