@@ -116,7 +116,7 @@ namespace Plugin {
         Notification* notification = nullptr;
         _adminLock.Lock();
         notification = _notification;
-        _notification = nullptr;
+        _notification = NULL;
         _adminLock.Unlock();
         if (notification != nullptr) notification->Release();
     }
@@ -221,7 +221,13 @@ namespace Plugin {
     Core::hresult ES1BenchmarkAsyncImplementation::GetFloat(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetFloat(clientid, StaticFloat); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetDouble(const string& clientid, const double /* value */)
-    { SubmitDelayed([this, clientid] { NotifySetDouble(clientid, true); }); return Core::ERROR_NONE; }
+    {
+        if (::getenv("ES1_BENCHMARK_VERBOSE") != nullptr) {
+            TRACE_L1("ES1BenchmarkAsync: SetDouble from %s", clientid.c_str());
+        }
+        SubmitDelayed([this, clientid] { NotifySetDouble(clientid, true); });
+        return Core::ERROR_NONE;
+    }
     Core::hresult ES1BenchmarkAsyncImplementation::GetDouble(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetDouble(clientid, StaticDouble); }); return Core::ERROR_NONE; }
 

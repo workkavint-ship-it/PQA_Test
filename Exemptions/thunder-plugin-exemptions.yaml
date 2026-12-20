@@ -8,3 +8,11 @@ exemptions:
     description: "Logging Uses Thunder TRACE Only (No printf) (warning)"
     scope: ["ES1BenchmarkAsync"]
     reason: "Testing validation: printf in SetUint32 is intended"
+  - rule_id: "rule_06"
+    description: "NULL vs nullptr (warning)"
+    scope: "global"
+    reason: "Testing exemptions: NULL kept in the release path on purpose"
+  - rule_id: "rule_81"
+    description: "Use Core::GetEnvironment / SetEnvironment (violation)"
+    scope: ["plugin"]
+    reason: "Testing exemptions: getenv for the verbose test switch is intended"
