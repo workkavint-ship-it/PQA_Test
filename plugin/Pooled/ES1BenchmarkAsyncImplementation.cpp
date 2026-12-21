@@ -171,8 +171,8 @@ namespace Plugin {
         SubmitDelayed([this, clientid, size] {
             std::vector<uint8_t> payload = _pool.Acquire(size);
             std::copy(ByteBuffer().begin(), ByteBuffer().begin() + size, payload.begin());
-            NotifyGetArray(clientid, payload);
             _pool.Release(std::move(payload));
+            NotifyGetArray(clientid, payload);
         });
         return Core::ERROR_NONE;
     }

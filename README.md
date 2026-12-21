@@ -25,5 +25,18 @@ cmake -S . -B build -DPLUGIN_ES1BENCHMARKASYNC=ON -DPLUGIN_ES1BENCHMARKASYNC_CLI
 cmake --build build
 ```
 
+### Shared buffer pool
+
+The implementation has two variants, selected at configure time:
+
+| Option | Implementation | Notes |
+|---|---|---|
+| `-DUSE_SHARED_BUFFER_POOL=OFF` (default) | `plugin/Default` | Allocates a new payload vector per call |
+| `-DUSE_SHARED_BUFFER_POOL=ON` | `plugin/Pooled` | Reuses payload buffers from a small pool (`BufferPool`) |
+
+```sh
+cmake -S . -B build -DPLUGIN_ES1BENCHMARKASYNC=ON -DUSE_SHARED_BUFFER_POOL=ON
+```
+
 The plugin is installed as `ES1BenchmarkAsync`; the client reads
 `/opt/es1-async.config` by default and writes JSON Lines to stdout.
