@@ -1,0 +1,18 @@
+# Thunder PluginQualityAdvisor rule exemptions for the plugins in this repository.
+# description: filled in from the rules file, for reading only (not used to match rules).
+# scope: "global" (every plugin) or a list of plugin names or folder names. Exempted rules are still
+# checked and reported, but listed as exempted instead of failing the review.
+# Managed with ThunderTools/PluginQualityAdvisor/exempt_manager.py.
+exemptions:
+  - rule_id: "rule_70"
+    description: "Logging Uses Thunder TRACE Only (No printf) (warning)"
+    scope: ["ES1BenchmarkAsync"]
+    reason: "Testing validation: printf in SetUint32 is intended"
+  - rule_id: "rule_06"
+    description: "NULL vs nullptr (warning)"
+    scope: "global"
+    reason: "Testing exemptions: NULL kept in the release path on purpose"
+  - rule_id: "rule_81"
+    description: "Use Core::GetEnvironment / SetEnvironment (violation)"
+    scope: ["plugin"]
+    reason: "Testing exemptions: getenv for the verbose test switch is intended"
