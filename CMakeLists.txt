@@ -15,6 +15,12 @@ if(PLUGIN_ES1BENCHMARKASYNC)
     message(STATUS "ES1BenchmarkAsync: shared buffer pool = ${USE_SHARED_BUFFER_POOL}")
 endif()
 
+option(PLUGIN_LATENCYMONITOR "Build the LatencyMonitor plugin" ON)
+
+if(PLUGIN_LATENCYMONITOR)
+    add_subdirectory(LatencyMonitor)
+endif()
+
 if(PLUGIN_ES1BENCHMARKASYNC_CLIENT)
     add_subdirectory(client)
 endif()

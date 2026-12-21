@@ -1,0 +1,5 @@
+autostart = "@PLUGIN_LATENCYMONITOR_AUTOSTART@"
+
+configuration = {
+	"window": 100
+}
