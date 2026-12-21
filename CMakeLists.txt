@@ -14,6 +14,12 @@ if(PLUGIN_ES1BENCHMARKASYNC)
     add_subdirectory(plugin)
 endif()
 
+option(PLUGIN_LATENCYMONITOR "Build the LatencyMonitor plugin" ON)
+
+if(PLUGIN_LATENCYMONITOR)
+    add_subdirectory(LatencyMonitor)
+endif()
+
 if(PLUGIN_ES1BENCHMARKASYNC_CLIENT)
     add_subdirectory(client)
 endif()
