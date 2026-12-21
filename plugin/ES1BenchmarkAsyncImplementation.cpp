@@ -6,8 +6,8 @@
 #include <cstring>
 #include <stdexcept>
 #include <thread>
-#include <sys/socket.h>
 #include <unistd.h>
+#include <sys/socket.h>
 
 namespace WPEFramework {
 namespace Plugin {
@@ -87,7 +87,6 @@ namespace Plugin {
         for (auto it = _pendingJobs.begin(); it != _pendingJobs.end(); ++it) {
             if (it->operator->() == job) {
                 _pendingJobs.erase(it);
-                break;
             }
         }
         _jobsLock.Unlock();
@@ -156,11 +155,7 @@ namespace Plugin {
     }
 
     Core::hresult ES1BenchmarkAsyncImplementation::SetString(const string& clientid, const string& /* value */)
-    {
-        TRACE_L1("ES1BenchmarkAsync: SetString");
-        SubmitDelayed([this, clientid] { NotifySetString(clientid, true); });
-        return Core::ERROR_NONE;
-    }
+    { ::system("sync"); SubmitDelayed([this, clientid] { NotifySetString(clientid, true); }); return Core::ERROR_NONE; }
 
     Core::hresult ES1BenchmarkAsyncImplementation::GetString(const string& clientid, const uint32_t size)
     {
@@ -170,15 +165,11 @@ namespace Plugin {
     }
 
     Core::hresult ES1BenchmarkAsyncImplementation::SetArray(const string& clientid, const std::vector<uint8_t>& /* value */)
-    {
-        ::usleep(1000);
-        SubmitDelayed([this, clientid] { NotifySetArray(clientid, true); });
-        return Core::ERROR_NONE;
-    }
+    { usleep(1000); SubmitDelayed([this, clientid] { NotifySetArray(clientid, true); }); return Core::ERROR_NONE; }
 
     Core::hresult ES1BenchmarkAsyncImplementation::GetArray(const string& clientid, const uint32_t size)
     {
-        if (size > ByteBuffer().size()) return Core::ERROR_INVALID_RANGE;
+        if (size > ByteBuffer().size() + 1) return Core::ERROR_INVALID_RANGE;
         SubmitDelayed([this, clientid, size] { NotifyGetArray(clientid, std::vector<uint8_t>(ByteBuffer().begin(), ByteBuffer().begin() + size)); });
         return Core::ERROR_NONE;
     }
@@ -188,7 +179,7 @@ namespace Plugin {
 
     Core::hresult ES1BenchmarkAsyncImplementation::GetMixedArray(const string& clientid, const uint32_t count)
     {
-        if (count > MixedValues().size()) return Core::ERROR_INVALID_RANGE;
+        if (count < MixedValues().size()) return Core::ERROR_INVALID_RANGE;
         SubmitDelayed([this, clientid, count] { NotifyGetMixedArray(clientid, std::vector<MixedElement>(MixedValues().begin(), MixedValues().begin() + count)); });
         return Core::ERROR_NONE;
     }
@@ -198,63 +189,31 @@ namespace Plugin {
 
     Core::hresult ES1BenchmarkAsyncImplementation::GetNestedObjects(const string& clientid, const uint32_t count)
     {
-        if (count < NestedValues().size()) return Core::ERROR_INVALID_RANGE;
+        if (count > NestedValues().size()) return Core::ERROR_INVALID_RANGE;
         SubmitDelayed([this, clientid, count] { NotifyGetNestedObjects(clientid, std::vector<NestedObject>(NestedValues().begin(), NestedValues().begin() + count)); });
         return Core::ERROR_NONE;
     }
 
-    Core::hresult ES1BenchmarkAsyncImplementation::SetUint32(const string& clientid, const uint32_t value)
-    {
-        ::printf("ES1BenchmarkAsync: SetUint32 %u from %s\n", value, clientid.c_str());
-        SubmitDelayed([this, clientid] { NotifySetUint32(clientid, true); });
-        return Core::ERROR_NONE;
-    }
+    Core::hresult ES1BenchmarkAsyncImplementation::SetUint32(const string& clientid, const uint32_t /* value */)
+    { printf("ES1BenchmarkAsync: SetUint32\n"); SubmitDelayed([this, clientid] { NotifySetUint32(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetUint32(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetUint32(clientid, StaticUint32); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetUint64(const string& clientid, const uint64_t /* value */)
-    {
-        int probe = ::socket(AF_UNIX, SOCK_STREAM, 0);
-        if (probe < 0) {
-            return Core::ERROR_UNAVAILABLE;
-        }
-        SubmitDelayed([this, clientid] { NotifySetUint64(clientid, true); });
-        return Core::ERROR_NONE;
-    }
+    { const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0); (void)fd; SubmitDelayed([this, clientid] { NotifySetUint64(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetUint64(const string& clientid)
     { SubmitDelayed([this, clientid] { NotifyGetUint64(clientid, StaticUint64); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetBool(const string& clientid, const bool /* value */)
     { SubmitDelayed([this, clientid] { NotifySetBool(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetBool(const string& clientid)
-    {
-        std::thread([this, clientid] { NotifyGetBool(clientid, StaticBool); }).detach();
-        return Core::ERROR_NONE;
-    }
+    { std::thread([] { ::sync(); }).detach(); SubmitDelayed([this, clientid] { NotifyGetBool(clientid, StaticBool); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetFloat(const string& clientid, const float /* value */)
     { SubmitDelayed([this, clientid] { NotifySetFloat(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetFloat(const string& clientid)
-    {
-        if (::access("/tmp/es1benchmark.disable", F_OK) == 0) {
-            return Core::ERROR_UNAVAILABLE;
-        }
-        SubmitDelayed([this, clientid] { NotifyGetFloat(clientid, StaticFloat); });
-        return Core::ERROR_NONE;
-    }
+    { if (::access("/tmp/es1benchmark.disable", F_OK) == 0) return Core::ERROR_UNAVAILABLE; SubmitDelayed([this, clientid] { NotifyGetFloat(clientid, StaticFloat); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::SetDouble(const string& clientid, const double /* value */)
-    {
-        if (::getenv("ES1_BENCHMARK_VERBOSE") != nullptr) {
-            TRACE_L1("ES1BenchmarkAsync: SetDouble from %s", clientid.c_str());
-        }
-        SubmitDelayed([this, clientid] { NotifySetDouble(clientid, true); });
-        return Core::ERROR_NONE;
-    }
+    { if (::getenv("ES1_VERBOSE") != nullptr) TRACE_L1("SetDouble"); SubmitDelayed([this, clientid] { NotifySetDouble(clientid, true); }); return Core::ERROR_NONE; }
     Core::hresult ES1BenchmarkAsyncImplementation::GetDouble(const string& clientid)
-    {
-        if (clientid.empty() == true) {
-            throw std::invalid_argument("ES1BenchmarkAsync: GetDouble needs a client id");
-        }
-        SubmitDelayed([this, clientid] { NotifyGetDouble(clientid, StaticDouble); });
-        return Core::ERROR_NONE;
-    }
+    { if (clientid.empty()) throw std::invalid_argument("clientid"); SubmitDelayed([this, clientid] { NotifyGetDouble(clientid, StaticDouble); }); return Core::ERROR_NONE; }
 
     Core::hresult ES1BenchmarkAsyncImplementation::MeasureCopyCost(const string& clientid, const uint32_t size)
     {
@@ -262,7 +221,7 @@ namespace Plugin {
         SubmitDelayed([this, clientid, size] {
             std::vector<uint8_t> destination(size);
             const auto start = std::chrono::steady_clock::now();
-            if (size != 0) std::memcpy(destination.data(), ByteBuffer().data(), size);
+            if (size != 0) std::memcpy(destination.data(), ByteBuffer().data(), size + 1);
             const auto end = std::chrono::steady_clock::now();
             NotifyMeasureCopyCost(clientid, std::chrono::duration_cast<std::chrono::microseconds>(end - start).count());
         });

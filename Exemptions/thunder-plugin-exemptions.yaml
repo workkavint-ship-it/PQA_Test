@@ -12,7 +12,3 @@ exemptions:
     description: "NULL vs nullptr (warning)"
     scope: "global"
     reason: "Testing exemptions: NULL kept in the release path on purpose"
-  - rule_id: "rule_81"
-    description: "Use Core::GetEnvironment / SetEnvironment (violation)"
-    scope: ["plugin"]
-    reason: "Testing exemptions: getenv for the verbose test switch is intended"
