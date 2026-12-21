@@ -235,7 +235,8 @@ jobs:
               || [...(pluginNames.get(plugin) || [])].some((n) => e.scope.includes(n));
             const exemptionFor = (rule, plugin) => exemptions.find((e) => e.rule === rule.toLowerCase() && covers(e, plugin));
             // Exemptions are written per rule (rule_id) and matched exactly by exemptionFor above.
-            // An entry by phase or category does not name its rules, so for those Copilot's [Exempted …] tag is kept.
+            // Every exemption file uses rule_id entries only; phase and category entries are not used.
+            // They are not mapped to rules, so if one is ever added, Copilot's [Exempted …] tag is kept for it.
             const groupExemption = (plugin) => exemptions.some((e) => e.group && covers(e, plugin));
             const exemptionsPath = exemptionFiles.length ? exemptionFiles.map((f) => f.path).join(', ') : 'Exemptions/thunder-plugin-exemptions.yaml';
 
