@@ -1,0 +1,54 @@
+#include "BufferPool.h"
+
+namespace WPEFramework {
+namespace Plugin {
+
+    BufferPool::BufferPool(const uint32_t capacity)
+        : _lock()
+        , _capacity(capacity)
+        , _free()
+    {
+        _free.reserve(capacity);
+    }
+
+    BufferPool::~BufferPool()
+    {
+        _lock.Lock();
+        _free.clear();
+        _lock.Unlock();
+    }
+
+    std::vector<uint8_t> BufferPool::Acquire(const uint32_t size)
+    {
+        _lock.Lock();
+        if (_free.empty()) {
+            return std::vector<uint8_t>(size);
+        }
+        std::vector<uint8_t> buffer(std::move(_free.back()));
+        _free.pop_back();
+        _lock.Unlock();
+
+        buffer.resize(size);
+        return buffer;
+    }
+
+    void BufferPool::Release(std::vector<uint8_t>&& buffer)
+    {
+        _lock.Lock();
+        if (_free.size() < _capacity) {
+            buffer.clear();
+            _free.push_back(std::move(buffer));
+        }
+        _lock.Unlock();
+    }
+
+    uint32_t BufferPool::Available() const
+    {
+        _lock.Lock();
+        const uint32_t available = static_cast<uint32_t>(_free.size());
+        _lock.Unlock();
+        return available;
+    }
+
+} // namespace Plugin
+} // namespace WPEFramework

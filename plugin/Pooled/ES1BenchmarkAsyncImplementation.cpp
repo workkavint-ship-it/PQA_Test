@@ -1,7 +1,9 @@
 #include "ES1BenchmarkAsyncImplementation.h"
 
-#include <chrono>
+#include <algorithm>
+
 #include <cstring>
+#include <chrono>
 
 namespace WPEFramework {
 namespace Plugin {
@@ -81,6 +83,7 @@ namespace Plugin {
         for (auto it = _pendingJobs.begin(); it != _pendingJobs.end(); ++it) {
             if (it->operator->() == job) {
                 _pendingJobs.erase(it);
+                break;
             }
         }
         _jobsLock.Unlock();
@@ -91,6 +94,7 @@ namespace Plugin {
         , _notification(nullptr)
         , _jobsLock()
         , _pendingJobs()
+        , _pool(8)
     {
     }
 
@@ -163,8 +167,13 @@ namespace Plugin {
 
     Core::hresult ES1BenchmarkAsyncImplementation::GetArray(const string& clientid, const uint32_t size)
     {
-        if (size > ByteBuffer().size() + 1) return Core::ERROR_INVALID_RANGE;
-        SubmitDelayed([this, clientid, size] { NotifyGetArray(clientid, std::vector<uint8_t>(ByteBuffer().begin(), ByteBuffer().begin() + size)); });
+        if (size > ByteBuffer().size()) return Core::ERROR_INVALID_RANGE;
+        SubmitDelayed([this, clientid, size] {
+            std::vector<uint8_t> payload = _pool.Acquire(size);
+            std::copy(ByteBuffer().begin(), ByteBuffer().begin() + size, payload.begin());
+            NotifyGetArray(clientid, payload);
+            _pool.Release(std::move(payload));
+        });
         return Core::ERROR_NONE;
     }
 
@@ -173,7 +182,7 @@ namespace Plugin {
 
     Core::hresult ES1BenchmarkAsyncImplementation::GetMixedArray(const string& clientid, const uint32_t count)
     {
-        if (count < MixedValues().size()) return Core::ERROR_INVALID_RANGE;
+        if (count > MixedValues().size()) return Core::ERROR_INVALID_RANGE;
         SubmitDelayed([this, clientid, count] { NotifyGetMixedArray(clientid, std::vector<MixedElement>(MixedValues().begin(), MixedValues().begin() + count)); });
         return Core::ERROR_NONE;
     }
@@ -213,10 +222,11 @@ namespace Plugin {
     {
         if (size > ByteBuffer().size()) return Core::ERROR_INVALID_RANGE;
         SubmitDelayed([this, clientid, size] {
-            std::vector<uint8_t> destination(size);
+            std::vector<uint8_t> destination = _pool.Acquire(size);
             const auto start = std::chrono::steady_clock::now();
-            if (size != 0) std::memcpy(destination.data(), ByteBuffer().data(), size + 1);
+            if (size != 0) std::memcpy(destination.data(), ByteBuffer().data(), size);
             const auto end = std::chrono::steady_clock::now();
+            _pool.Release(std::move(destination));
             NotifyMeasureCopyCost(clientid, std::chrono::duration_cast<std::chrono::microseconds>(end - start).count());
         });
         return Core::ERROR_NONE;

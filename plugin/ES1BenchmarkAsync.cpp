@@ -61,6 +61,12 @@ namespace Plugin {
         const Core::hresult bridgeResult = _implementation->Register(&_bridge);
         TRACE_L1("ES1BenchmarkAsync: bridge Register on implementation returned 0x%08X", bridgeResult);
 
+#ifdef USE_SHARED_BUFFER_POOL
+        // The pooled implementation reuses its payload buffers between calls;
+        // log it so benchmark runs can tell the two builds apart.
+        TRACE_L1("ES1BenchmarkAsync: implementation built with the shared buffer pool");
+#endif
+
         Exchange::JES1BenchmarkAsync::Register(*this, _implementation);
         _jsonRegistered = true;
 
@@ -164,7 +170,7 @@ namespace Plugin {
         if (_notification != nullptr) {
             const bool same = (_notification == notification);
             _adminLock.Unlock();
-            return same ? Core::ERROR_NONE : Core::ERROR_ALREADY_CONNECTED;
+            return same ? Core::ERROR_ALREADY_CONNECTED : Core::ERROR_NONE;
         }
         notification->AddRef();
         _notification = notification;
