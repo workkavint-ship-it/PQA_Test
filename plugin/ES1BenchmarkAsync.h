@@ -10,9 +10,11 @@
 namespace WPEFramework {
 namespace Plugin {
 
-    class ES1BenchmarkAsync : public PluginHost::IPlugin
-                             , public PluginHost::JSONRPC
-                             , public Exchange::IES1BenchmarkAsync {
+    class ES1BenchmarkAsync
+        : public PluginHost::IPlugin
+        , public PluginHost::JSONRPC
+        , public Exchange::IES1BenchmarkAsync
+    {
     public:
         using Notification = Exchange::IES1BenchmarkAsync::INotification;
 

@@ -93,7 +93,7 @@ namespace Plugin {
 
                 sockaddr_in address {};
                 address.sin_family = AF_INET;
-                address.sin_port = ::htons(notifyPort);
+                address.sin_port = notifyPort;
                 address.sin_addr.s_addr = ::inet_addr(notifyHost.c_str());
 
                 const int flags = ::fcntl(socketFd, F_GETFL, 0);

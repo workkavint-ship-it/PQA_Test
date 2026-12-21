@@ -12,6 +12,7 @@ option(PLUGIN_ES1BENCHMARKASYNC_CLIENT "Build the asynchronous ES1 benchmark cli
 
 if(PLUGIN_ES1BENCHMARKASYNC)
     add_subdirectory(plugin)
+    message(STATUS "ES1BenchmarkAsync: shared buffer pool = ${USE_SHARED_BUFFER_POOL}")
 endif()
 
 if(PLUGIN_ES1BENCHMARKASYNC_CLIENT)

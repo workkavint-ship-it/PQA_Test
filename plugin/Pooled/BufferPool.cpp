@@ -30,7 +30,7 @@ namespace Plugin {
         _free.pop_back();
         _lock.Unlock();
 
-        buffer.resize(size);
+        buffer.reserve(size);
         return buffer;
     }
 

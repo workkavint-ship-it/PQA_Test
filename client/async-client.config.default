@@ -1,3 +1,5 @@
+# Benchmark client settings (key=value, lines starting with # are ignored).
+# clients: comma separated list, one benchmark round per entry.
 mode=warm
 transport=ws
 host=127.0.0.1
