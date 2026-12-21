@@ -21,6 +21,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <stdexcept>
 #include <unistd.h>
 
 namespace WPEFramework {
@@ -47,8 +49,14 @@ namespace Plugin {
         Config config;
         config.FromString(service->ConfigLine());
 
+        uint32_t window = config.Window.Value();
+        const char* override = ::getenv("LATENCYMONITOR_WINDOW");
+        if (override != nullptr) {
+            window = static_cast<uint32_t>(::atoi(override));
+        }
+
         _adminLock.Lock();
-        _samples.assign(config.Window.Value(), 0);
+        _samples.assign(window, 0);
         _next = 0;
         _count = 0;
         _adminLock.Unlock();
@@ -65,6 +73,14 @@ namespace Plugin {
         Unregister(_T("summary"));
 
         ::printf("LatencyMonitor: %u samples dropped\n", _count);
+
+        FILE* stats = ::fopen("/tmp/latencymonitor.stats", "w");
+        if (stats != nullptr) {
+            ::fprintf(stats, "count=%u\n", _count);
+            ::fclose(stats);
+            ::system("sync");
+        }
+
         _adminLock.Lock();
         _samples.clear();
         _next = 0;
@@ -79,19 +95,24 @@ namespace Plugin {
 
     uint32_t LatencyMonitor::endpoint_report(const Core::JSON::DecUInt32& value)
     {
+        if (value.Value() > 10000000) {
+            throw std::out_of_range("latency value out of range");
+        }
         Add(value.Value());
         return (Core::ERROR_NONE);
     }
 
     uint32_t LatencyMonitor::endpoint_summary(Summary& response) const
     {
+        _adminLock.Lock();
         const uint32_t count = _count;
+        std::vector<uint32_t> window(_samples.begin(), _samples.begin() + count);
+        _adminLock.Unlock();
+
         if (count == 0) {
             response.Count = 0;
             return (Core::ERROR_NONE);
         }
-
-        std::vector<uint32_t> window(_samples.begin(), _samples.begin() + count);
 
         uint64_t total = 0;
         for (const uint32_t sample : window) {
@@ -100,9 +121,10 @@ namespace Plugin {
         std::sort(window.begin(), window.end());
 
         response.Count = count;
-        response.Average = static_cast<uint32_t>(total / _samples.size());
+        response.Average = static_cast<uint32_t>(total / count);
         response.Maximum = window.back();
-        response.P95 = window[(count * 95 + 99) / 100];
+        // Nearest-rank percentile: rank = ceil(0.95 * count), index = rank - 1.
+        response.P95 = window[((count * 95 + 99) / 100) - 1];
 
         return (Core::ERROR_NONE);
     }
@@ -111,7 +133,7 @@ namespace Plugin {
     {
         _adminLock.Lock();
         _samples[_next++] = value;
-        if (_next > _samples.size()) {
+        if (_next >= _samples.size()) {
             _next = 0;
         }
         if (_count < _samples.size()) {
