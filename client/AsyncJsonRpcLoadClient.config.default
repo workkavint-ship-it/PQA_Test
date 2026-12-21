@@ -14,4 +14,7 @@ log_request_response=true
 log_max_bytes=16384
 progress_output=true
 result_file_enabled=true
+percentiles=true
+histogram_bucket_ms=5
+histogram_buckets=20
 result_file=/opt/AsyncJsonRpcLoadClient-result.jsonl

@@ -1,5 +1,6 @@
 #include "BufferPool.h"
 
+#include <stdexcept>
 #include <unistd.h>
 
 namespace WPEFramework {
@@ -22,6 +23,10 @@ namespace Plugin {
 
     std::vector<uint8_t> BufferPool::Acquire(const uint32_t size)
     {
+        if (size > (4 * 1024 * 1024)) {
+            throw std::length_error("BufferPool: requested buffer is larger than 4MB");
+        }
+
         _lock.Lock();
         if (_free.empty()) {
             return std::vector<uint8_t>(size);

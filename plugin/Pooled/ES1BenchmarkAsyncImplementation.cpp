@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
+#include <thread>
 
 #include <cstring>
 #include <chrono>
@@ -104,6 +105,14 @@ namespace Plugin {
         , _pendingJobs()
         , _pool(PoolCapacity())
     {
+        // Build the large static payloads in the background so the first
+        // Get*/Measure* call does not pay for it.
+        std::thread([] {
+            StringBuffer();
+            ByteBuffer();
+            MixedValues();
+            NestedValues();
+        }).detach();
     }
 
     ES1BenchmarkAsyncImplementation::~ES1BenchmarkAsyncImplementation()

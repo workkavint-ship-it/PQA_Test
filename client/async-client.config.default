@@ -14,4 +14,7 @@ timeout_s=30
 coldstart_poll_ms=100
 coldstart_timeout_s=120
 result_file_enabled=false
+percentiles=true
+histogram_bucket_ms=5
+histogram_buckets=20
 result_file=/opt/es1-async-results.jsonl

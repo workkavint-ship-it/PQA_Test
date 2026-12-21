@@ -1,7 +1,7 @@
 find_package(Threads REQUIRED)
 
-add_executable(es1asyncclient AsyncJsonRpcClient.cpp)
-add_executable(AsyncJsonRpcLoadClient AsyncJsonRpcLoadClient.cpp)
+add_executable(es1asyncclient AsyncJsonRpcClient.cpp LatencySummary.cpp)
+add_executable(AsyncJsonRpcLoadClient AsyncJsonRpcLoadClient.cpp LatencySummary.cpp)
 
 set_target_properties(es1asyncclient PROPERTIES
     CXX_STANDARD 14
