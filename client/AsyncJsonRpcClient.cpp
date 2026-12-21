@@ -1,5 +1,7 @@
 // Standalone client for the Thunder ES1 benchmark event interface.
 
+#include "LatencySummary.h"
+
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -68,6 +70,9 @@ struct Config {
     int coldstartTimeoutS = 120;
     bool resultFileEnabled = false;
     std::string resultFile = "/opt/es1-async-results.jsonl";
+    bool percentiles = false;
+    double histogramBucketMs = 5.0;
+    size_t histogramBuckets = 20;
 };
 
 bool LoadConfig(const std::string& path, Config* output)
@@ -114,6 +119,9 @@ bool LoadConfig(const std::string& path, Config* output)
         else if (key == "coldstart_timeout_s") config.coldstartTimeoutS = std::stoi(value);
         else if (key == "result_file_enabled") config.resultFileEnabled = (value == "true" || value == "1");
         else if (key == "result_file") config.resultFile = value;
+        else if (key == "percentiles") config.percentiles = (value == "true" || value == "1");
+        else if (key == "histogram_bucket_ms") config.histogramBucketMs = std::stod(value);
+        else if (key == "histogram_buckets") config.histogramBuckets = static_cast<size_t>(std::stoul(value));
     }
     *output = config;
     return true;
@@ -744,7 +752,12 @@ void RunTest(const Config& config, const TestCase& test, const int clientCount, 
            << ",\"avg\":" << stats.averageMs
            << ",\"stddev\":" << stats.standardDeviationMs
            << "},\"samples\":" << stats.samples
-           << ",\"failed\":" << stats.failed << '}';
+           << ",\"failed\":" << stats.failed;
+    if (config.percentiles) {
+        output << ",\"roundtrip_summary\":"
+               << es1::ToJson(es1::Summarize(roundSamples, config.histogramBucketMs, config.histogramBuckets));
+    }
+    output << '}';
     Emit(output.str(), resultFile);
 }
 

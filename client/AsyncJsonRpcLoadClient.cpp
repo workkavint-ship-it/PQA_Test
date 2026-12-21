@@ -1,3 +1,5 @@
+#include "LatencySummary.h"
+
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -91,6 +93,9 @@ struct Config {
     bool progressOutput = true;
     bool resultFileEnabled = true;
     std::string resultFile = "/opt/AsyncJsonRpcLoadClient-result.jsonl";
+    bool percentiles = false;
+    double histogramBucketMs = 5.0;
+    size_t histogramBuckets = 20;
 };
 
 bool LoadConfig(const std::string& path, Config* config)
@@ -122,6 +127,9 @@ bool LoadConfig(const std::string& path, Config* config)
         else if (key == "progress_output") config->progressOutput = IsTrue(value);
         else if (key == "result_file_enabled") config->resultFileEnabled = IsTrue(value);
         else if (key == "result_file") config->resultFile = value;
+        else if (key == "percentiles") config->percentiles = IsTrue(value);
+        else if (key == "histogram_bucket_ms") config->histogramBucketMs = std::stod(value);
+        else if (key == "histogram_buckets") config->histogramBuckets = static_cast<size_t>(std::stoul(value));
     }
     return config->clients > 0 && config->iterations > 0 && config->warmup >= 0;
 }
@@ -613,7 +621,12 @@ int main(int argc, char** argv)
         std::ostringstream line;
         line << "{\"method\":\"" << test.method << "\",\"tier\":\"" << test.tier
              << "\",\"clients\":" << config.clients << ",\"samples\":" << rounds.size()
-             << ",\"avg_ms\":" << average << "}";
+             << ",\"avg_ms\":" << average;
+        if (config.percentiles) {
+            line << ",\"roundtrip_summary\":"
+                 << es1::ToJson(es1::Summarize(rounds, config.histogramBucketMs, config.histogramBuckets));
+        }
+        line << "}";
         std::cout << line.str() << std::endl;
         if (results.is_open()) results << line.str() << std::endl;
     }

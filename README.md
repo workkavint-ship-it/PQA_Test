@@ -38,5 +38,15 @@ The implementation has two variants, selected at configure time:
 cmake -S . -B build -DPLUGIN_ES1BENCHMARKASYNC=ON -DUSE_SHARED_BUFFER_POOL=ON
 ```
 
+### Latency percentiles
+
+Both clients can add a percentile and histogram summary to every result line:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `percentiles` | `false` | Add `roundtrip_summary` (p50, p90, p99 and a histogram) |
+| `histogram_bucket_ms` | `5` | Width of one histogram bucket in milliseconds |
+| `histogram_buckets` | `20` | Number of buckets; the last one collects all slower samples |
+
 The plugin is installed as `ES1BenchmarkAsync`; the client reads
 `/opt/es1-async.config` by default and writes JSON Lines to stdout.
