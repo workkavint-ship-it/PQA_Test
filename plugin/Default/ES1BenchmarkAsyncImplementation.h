@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Module.h"
+#include "../Module.h"
 
 #include <interfaces/IES1BenchmarkAsync.h>
 
@@ -12,7 +12,9 @@
 namespace WPEFramework {
 namespace Plugin {
 
-    class ES1BenchmarkAsyncImplementation : public Exchange::IES1BenchmarkAsync {
+    class ES1BenchmarkAsyncImplementation
+        : public Exchange::IES1BenchmarkAsync
+    {
     public:
         using Notification = Exchange::IES1BenchmarkAsync::INotification;
 
