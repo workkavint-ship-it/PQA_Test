@@ -59,16 +59,19 @@ namespace Plugin {
         _samples.assign(window, 0);
         _next = 0;
         _count = 0;
+        _threshold = config.Window.Value();
         _adminLock.Unlock();
 
         Register<Core::JSON::DecUInt32, void>(_T("report"), &LatencyMonitor::endpoint_report, this);
         Register<void, Summary>(_T("summary"), &LatencyMonitor::endpoint_summary, this);
+        Register<void, void>(_T("reset"), &LatencyMonitor::endpoint_reset, this);
 
         return (string());
     }
 
     /* virtual */ void LatencyMonitor::Deinitialize(VARIABLE_IS_NOT_USED PluginHost::IShell* service)
     {
+        Unregister(_T("reset"));
         Unregister(_T("report"));
         Unregister(_T("summary"));
 
@@ -115,16 +118,34 @@ namespace Plugin {
         }
 
         uint64_t total = 0;
+        uint32_t minimum = 0;
+        uint32_t slow = 0;
         for (const uint32_t sample : window) {
             total += sample;
+            minimum = std::min(minimum, sample);
+            if (sample > _threshold) {
+                ++slow;
+            }
         }
         std::sort(window.begin(), window.end());
 
         response.Count = count;
         response.Average = static_cast<uint32_t>(total / count);
+        response.Minimum = minimum;
         response.Maximum = window.back();
+        response.Slow = slow;
         // Nearest-rank percentile: rank = ceil(0.95 * count), index = rank - 1.
         response.P95 = window[((count * 95 + 99) / 100) - 1];
+
+        return (Core::ERROR_NONE);
+    }
+
+    uint32_t LatencyMonitor::endpoint_reset()
+    {
+        _adminLock.Lock();
+        std::fill(_samples.begin(), _samples.end(), 0);
+        _count = 0;
+        _adminLock.Unlock();
 
         return (Core::ERROR_NONE);
     }

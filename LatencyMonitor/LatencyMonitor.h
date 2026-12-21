@@ -29,7 +29,8 @@ namespace Plugin {
     // Collects round-trip times reported by the benchmark clients over JSON-RPC
     // and keeps a rolling window of the most recent ones.
     //   LatencyMonitor.1.report  {"value": <microseconds>}
-    //   LatencyMonitor.1.summary -> {"count":..,"average":..,"maximum":..,"p95":..}
+    //   LatencyMonitor.1.summary -> {"count":..,"average":..,"minimum":..,"maximum":..,"p95":..,"slow":..}
+    //   LatencyMonitor.1.reset   -> clears the window
     class LatencyMonitor
         : public PluginHost::IPlugin
         , public PluginHost::JSONRPC
@@ -45,13 +46,16 @@ namespace Plugin {
             Config()
                 : Core::JSON::Container()
                 , Window(100)
+                , Threshold(5000)
             {
                 Add(_T("window"), &Window);
+                Add(_T("threshold"), &Threshold);
             }
             ~Config() override = default;
 
         public:
             Core::JSON::DecUInt32 Window;
+            Core::JSON::DecUInt32 Threshold;
         };
 
         class Summary : public Core::JSON::Container {
@@ -66,16 +70,20 @@ namespace Plugin {
             {
                 Add(_T("count"), &Count);
                 Add(_T("average"), &Average);
+                Add(_T("minimum"), &Minimum);
                 Add(_T("maximum"), &Maximum);
                 Add(_T("p95"), &P95);
+                Add(_T("slow"), &Slow);
             }
             ~Summary() override = default;
 
         public:
             Core::JSON::DecUInt32 Count;
             Core::JSON::DecUInt32 Average;
+            Core::JSON::DecUInt32 Minimum;
             Core::JSON::DecUInt32 Maximum;
             Core::JSON::DecUInt32 P95;
+            Core::JSON::DecUInt32 Slow;
         };
 
     public:
@@ -89,6 +97,7 @@ namespace Plugin {
             , _samples()
             , _next(0)
             , _count(0)
+            , _threshold(0)
         {
         }
         ~LatencyMonitor() override = default;
@@ -107,6 +116,7 @@ namespace Plugin {
     private:
         uint32_t endpoint_report(const Core::JSON::DecUInt32& value);
         uint32_t endpoint_summary(Summary& response) const;
+        uint32_t endpoint_reset();
 
         void Add(const uint32_t value);
 
@@ -115,6 +125,7 @@ namespace Plugin {
         std::vector<uint32_t> _samples;
         uint32_t _next;
         uint32_t _count;
+        uint32_t _threshold;
     };
 
 } // namespace Plugin

@@ -2,6 +2,7 @@ set(PLUGIN_NAME LatencyMonitor)
 set(MODULE_NAME ${NAMESPACE}${PLUGIN_NAME})
 
 set(PLUGIN_LATENCYMONITOR_AUTOSTART "true" CACHE STRING "Automatically start LatencyMonitor")
+set(PLUGIN_LATENCYMONITOR_THRESHOLD 5000 CACHE STRING "Latency in microseconds above which a sample counts as slow")
 
 find_package(${NAMESPACE}Plugins REQUIRED)
 find_package(CompileSettingsDebug CONFIG REQUIRED)
